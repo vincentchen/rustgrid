@@ -1,0 +1,316 @@
+# Keep this fork current with the upstream release tags and publish a Kylin V10 SP1 (x86_64)
+# package for every new version tag.
+#
+# The package is built on Ubuntu 20.04, the distribution Kylin V10 SP1 is based on. Its glibc 2.31
+# is the ABI baseline of Kylin V10 SP1 x86_64, so a binary built there runs on both V10 SP1 and
+# newer Kylin releases (a newer glibc can run older binaries, never the reverse).
+#
+# The schedule is 08:00 Asia/Shanghai. GitHub cron is always UTC, hence 00:00.
+name: Sync upstream and release Kylin x64
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream tag to build (empty: newest stable v* tag)"
+        required: false
+        type: string
+      force:
+        description: "Rebuild and replace the release even if it already exists"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-kylin-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: yisier/rustgrid
+  UPSTREAM_URL: https://github.com/yisier/rustgrid.git
+
+jobs:
+  prepare:
+    name: Select and sync upstream tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tags.outputs.tag }}
+      version: ${{ steps.tags.outputs.version }}
+      release: ${{ steps.tags.outputs.release }}
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select and sync upstream tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          git remote add upstream "$UPSTREAM_URL" 2>/dev/null || git remote set-url upstream "$UPSTREAM_URL"
+          git fetch --tags --force --quiet upstream
+
+          if [ -n "${REQUESTED_TAG:-}" ]; then
+            tag="$REQUESTED_TAG"
+            if ! git ls-remote --exit-code --refs upstream "refs/tags/$tag" >/dev/null; then
+              echo "::error::tag $tag does not exist in $UPSTREAM_REPOSITORY"
+              exit 1
+            fi
+          else
+            tag="$(git tag -l 'v*' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V \
+              | tail -n 1)"
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::no stable v* tag found in $UPSTREAM_REPOSITORY"
+            exit 1
+          fi
+          version="${tag#v}"
+
+          # Copy every upstream tag the fork is missing. Existing tags are never moved, so a
+          # release already published here keeps its original commit.
+          existing="$(git ls-remote --refs --tags origin 'refs/tags/v*' | sed 's|.*refs/tags/||')"
+          missing=()
+          while IFS= read -r candidate; do
+            [ -n "$candidate" ] || continue
+            grep -qx "$candidate" <<< "$existing" || missing+=("refs/tags/$candidate")
+          done < <(git tag -l 'v*')
+          if ((${#missing[@]})); then
+            echo "Pushing missing tags: ${missing[*]}"
+            git push origin "${missing[@]}"
+          else
+            echo "All upstream tags already exist in the fork"
+          fi
+
+          release=true
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "${FORCE:-false}" = "true" ]; then
+              echo "Replacing the existing $tag release"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag=false
+            else
+              echo "Release $tag already exists; nothing to build"
+              release=false
+            fi
+          fi
+
+          echo "Selected $tag (version $version, build=$release)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build Kylin x64 package
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out ${{ needs.prepare.outputs.tag }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Cache Cargo downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: kylin-x64-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            kylin-x64-cargo-
+
+      # The job runs on the host runner, but compilation happens inside the Ubuntu 20.04
+      # container: building on ubuntu-22.04 or newer would raise the binary's glibc requirement
+      # above the 2.31 Kylin V10 SP1 provides.
+      - name: Build and package in Ubuntu 20.04
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
+          cat > "$RUNNER_TEMP/build-kylin.sh" <<'SCRIPT'
+          #!/bin/bash
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+
+          # Focal is past its standard support window; fall back to the archive mirror if the
+          # primary package archive has already been retired.
+          apt-get update || {
+            sed -i \
+              -e 's|http://archive.ubuntu.com|http://old-releases.ubuntu.com|g' \
+              -e 's|http://security.ubuntu.com|http://old-releases.ubuntu.com|g' \
+              /etc/apt/sources.list
+            apt-get update
+          }
+          apt-get install -y --no-install-recommends \
+            build-essential pkg-config curl ca-certificates git xz-utils dpkg-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxcb-xkb-dev libfontconfig1-dev libfreetype6-dev \
+            libxcursor-dev
+
+          # RUSTUP_TOOLCHAIN makes rustup ignore rust-toolchain.toml here: the release build does
+          # not need rustfmt/clippy, and a minimal toolchain shortens the job.
+          export RUSTUP_TOOLCHAIN=stable
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable
+          . "$HOME/.cargo/env"
+
+          cd /src
+          cargo build --release -p rustgrid-app
+
+          # A binary that picked up a symbol newer than Kylin's glibc would install cleanly and
+          # then fail at launch, so make that a build failure instead.
+          max_glibc="$(objdump -T target/release/RustGrid \
+            | grep -oE 'GLIBC_[0-9.]+' \
+            | sed 's/^GLIBC_//' \
+            | sort -uV \
+            | tail -n 1)"
+          echo "Highest glibc symbol required: $max_glibc"
+          if [ "$(printf '%s\n2.31\n' "$max_glibc" | sort -V | tail -n 1)" != "2.31" ]; then
+            echo "::error::binary requires glibc $max_glibc, newer than Kylin V10 SP1's 2.31"
+            exit 1
+          fi
+
+          root="dist/RustGrid_${VERSION}_amd64"
+          rm -rf dist
+          mkdir -p \
+            "$root/DEBIAN" \
+            "$root/usr/bin" \
+            "$root/usr/share/applications" \
+            "$root/usr/share/icons/hicolor/512x512/apps" \
+            "$root/usr/share/icons/hicolor/scalable/apps" \
+            "$root/usr/share/doc/rustgrid"
+
+          install -m 0755 target/release/RustGrid "$root/usr/bin/rustgrid"
+          install -m 0644 crates/rustgrid-app/assets/logo.png \
+            "$root/usr/share/icons/hicolor/512x512/apps/rustgrid.png"
+          install -m 0644 crates/rustgrid-app/assets/logo.svg \
+            "$root/usr/share/icons/hicolor/scalable/apps/rustgrid.svg"
+          install -m 0644 LICENSE "$root/usr/share/doc/rustgrid/copyright"
+
+          cat > "$root/usr/share/applications/rustgrid.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=RustGrid
+          Name[zh_CN]=RustGrid
+          GenericName=Database Manager
+          GenericName[zh_CN]=数据库管理工具
+          Comment=Lightweight native database tool
+          Comment[zh_CN]=轻量级原生数据库管理工具
+          Exec=rustgrid %F
+          Icon=rustgrid
+          Terminal=false
+          Categories=Development;Database;
+          MimeType=application/vnd.sqlite3;application/x-sqlite3;
+          Keywords=database;sql;mysql;mariadb;postgresql;sqlite;redis;mongodb;oracle;sqlserver;
+          EOF
+
+          cat > "$root/DEBIAN/control" <<EOF
+          Package: rustgrid
+          Version: ${VERSION}
+          Architecture: amd64
+          Maintainer: Vincent Chan <vencent@gmail.com>
+          Installed-Size: $(du -sk "$root" | cut -f1)
+          Depends: libc6 (>= 2.31), libgcc-s1, libx11-6, libx11-xcb1, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libfreetype6, libxcursor1, libvulkan1
+          Section: database
+          Priority: optional
+          Homepage: https://github.com/${REPO}
+          Description: Lightweight, high-performance native database tool
+           RustGrid is a native SQL, Redis and MongoDB client built with Rust and GPUI.
+           It supports MySQL, MariaDB, PostgreSQL, SQLite, SQL Server, Oracle, ClickHouse,
+           Redis, MongoDB and ODBC data sources.
+          EOF
+
+          (cd "$root" && find usr -type f -exec md5sum {} + > DEBIAN/md5sums)
+          dpkg-deb --build --root-owner-group "$root" "dist/RustGrid_${VERSION}_amd64.deb"
+          dpkg-deb --info "dist/RustGrid_${VERSION}_amd64.deb"
+          dpkg-deb --contents "dist/RustGrid_${VERSION}_amd64.deb"
+          SCRIPT
+
+          docker run --rm --platform linux/amd64 \
+            -v "$PWD:/src" \
+            -w /src \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" \
+            -v "$HOME/.cargo/git:/root/.cargo/git" \
+            -v "$RUNNER_TEMP/build-kylin.sh:/build-kylin.sh:ro" \
+            -e TAG="$TAG" \
+            -e VERSION="$VERSION" \
+            -e REPO="$REPO" \
+            ubuntu:20.04 bash /build-kylin.sh
+          ls -lh dist
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin-x64-deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin-x64-deb
+          path: dist
+
+      - name: Write checksums and release notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+          UPSTREAM: ${{ env.UPSTREAM_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum ./*.deb > SHA256SUMS-kylin && cat SHA256SUMS-kylin)
+          cat > release-notes.md <<EOF
+          自动同步上游 [${UPSTREAM}](https://github.com/${UPSTREAM}) 的 \`${TAG}\` 并为银河麒麟桌面 V10 SP1 x86_64 构建。
+
+          ### 安装
+
+          \`\`\`bash
+          sudo dpkg -i RustGrid_${VERSION}_amd64.deb
+          sudo apt-get -f install   # 如果缺少依赖
+          \`\`\`
+
+          卸载：\`sudo apt-get remove rustgrid\`
+
+          ### 构建说明
+
+          - 构建环境：Ubuntu 20.04（glibc 2.31，与麒麟 V10 SP1 x86_64 的 ABI 基线一致）
+          - 包内命令：\`rustgrid\`，并在应用菜单中提供 RustGrid 图标与桌面项
+          - 校验文件：\`SHA256SUMS-kylin\`
+
+          其他平台请使用[上游 Release](https://github.com/${UPSTREAM}/releases/tag/${TAG})。
+          EOF
+          cat release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: RustGrid ${{ needs.prepare.outputs.version }} (麒麟 x64)
+          body_path: release-notes.md
+          files: |
+            dist/*.deb
+            dist/SHA256SUMS-kylin
+          draft: false
+          prerelease: false
