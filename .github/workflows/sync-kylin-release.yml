@@ -96,7 +96,12 @@ jobs:
           if git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null 2>&1; then
             echo "Tag $tag already exists in the fork"
           elif ! git push origin "refs/tags/$tag"; then
-            echo "::warning::GITHUB_TOKEN could not push $tag (workflow files); the release step will create the tag"
+            echo "::warning::GITHUB_TOKEN could not push $tag (workflow files); trying the API"
+            # The commit may already be in the fork (the common case when only the release commit
+            # is new). A tag ref created through the API is not subject to the workflow-file rule.
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$tag" -f sha="$sha" \
+              || echo "::warning::could not create the tag; the release step will try again"
           fi
 
           release=true
@@ -236,7 +241,7 @@ jobs:
           Architecture: amd64
           Maintainer: Vincent Chan <vencent@gmail.com>
           Installed-Size: $(du -sk "$root" | cut -f1)
-          Depends: libc6 (>= 2.31), libgcc-s1, libx11-6, libx11-xcb1, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libfreetype6, libxcursor1, libvulkan1
+          Depends: libc6 (>= 2.31), libgcc-s1, libx11-6, libx11-xcb1, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libfreetype6, libxcursor1, libvulkan1, libegl1, libgles2
           Section: database
           Priority: optional
           Homepage: https://github.com/${REPO}
