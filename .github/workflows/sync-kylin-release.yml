@@ -1,7 +1,7 @@
 # Keep this fork current with the upstream release tags and publish a Kylin V10 SP1 (x86_64)
-# package for every new version tag.
+# single-file archive for every new version tag.
 #
-# The package is built on Ubuntu 20.04, the distribution Kylin V10 SP1 is based on. Its glibc 2.31
+# The archive is built on Ubuntu 20.04, the distribution Kylin V10 SP1 is based on. Its glibc 2.31
 # is the ABI baseline of Kylin V10 SP1 x86_64, so a binary built there runs on both V10 SP1 and
 # newer Kylin releases (a newer glibc can run older binaries, never the reverse).
 #
@@ -149,11 +149,9 @@ jobs:
       # The job runs on the host runner, but compilation happens inside the Ubuntu 20.04
       # container: building on ubuntu-22.04 or newer would raise the binary's glibc requirement
       # above the 2.31 Kylin V10 SP1 provides.
-      - name: Build and package in Ubuntu 20.04
+      - name: Build and archive in Ubuntu 20.04
         env:
-          TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
@@ -172,7 +170,7 @@ jobs:
             apt-get update
           }
           apt-get install -y --no-install-recommends \
-            build-essential pkg-config curl ca-certificates git xz-utils dpkg-dev \
+            build-essential pkg-config curl ca-certificates git xz-utils \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libxcb-xkb-dev libfontconfig1-dev libfreetype6-dev \
@@ -201,60 +199,12 @@ jobs:
             exit 1
           fi
 
-          root="dist/RustGrid_${VERSION}_amd64"
+          # One executable inside the archive, so extracting is enough to run it.
+          archive="RustGrid-${VERSION}-linux-kylin-x64.tar.gz"
           rm -rf dist
-          mkdir -p \
-            "$root/DEBIAN" \
-            "$root/usr/bin" \
-            "$root/usr/share/applications" \
-            "$root/usr/share/icons/hicolor/512x512/apps" \
-            "$root/usr/share/icons/hicolor/scalable/apps" \
-            "$root/usr/share/doc/rustgrid"
-
-          install -m 0755 target/release/RustGrid "$root/usr/bin/rustgrid"
-          install -m 0644 crates/rustgrid-app/assets/logo.png \
-            "$root/usr/share/icons/hicolor/512x512/apps/rustgrid.png"
-          install -m 0644 crates/rustgrid-app/assets/logo.svg \
-            "$root/usr/share/icons/hicolor/scalable/apps/rustgrid.svg"
-          install -m 0644 LICENSE "$root/usr/share/doc/rustgrid/copyright"
-
-          cat > "$root/usr/share/applications/rustgrid.desktop" <<EOF
-          [Desktop Entry]
-          Type=Application
-          Name=RustGrid
-          Name[zh_CN]=RustGrid
-          GenericName=Database Manager
-          GenericName[zh_CN]=数据库管理工具
-          Comment=Lightweight native database tool
-          Comment[zh_CN]=轻量级原生数据库管理工具
-          Exec=rustgrid %F
-          Icon=rustgrid
-          Terminal=false
-          Categories=Development;Database;
-          MimeType=application/vnd.sqlite3;application/x-sqlite3;
-          Keywords=database;sql;mysql;mariadb;postgresql;sqlite;redis;mongodb;oracle;sqlserver;
-          EOF
-
-          cat > "$root/DEBIAN/control" <<EOF
-          Package: rustgrid
-          Version: ${VERSION}
-          Architecture: amd64
-          Maintainer: Vincent Chan <vencent@gmail.com>
-          Installed-Size: $(du -sk "$root" | cut -f1)
-          Depends: libc6 (>= 2.31), libgcc-s1, libx11-6, libx11-xcb1, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libfreetype6, libxcursor1, libvulkan1, libegl1, libgles2
-          Section: database
-          Priority: optional
-          Homepage: https://github.com/${REPO}
-          Description: Lightweight, high-performance native database tool
-           RustGrid is a native SQL, Redis and MongoDB client built with Rust and GPUI.
-           It supports MySQL, MariaDB, PostgreSQL, SQLite, SQL Server, Oracle, ClickHouse,
-           Redis, MongoDB and ODBC data sources.
-          EOF
-
-          (cd "$root" && find usr -type f -exec md5sum {} + > DEBIAN/md5sums)
-          dpkg-deb --build --root-owner-group "$root" "dist/RustGrid_${VERSION}_amd64.deb"
-          dpkg-deb --info "dist/RustGrid_${VERSION}_amd64.deb"
-          dpkg-deb --contents "dist/RustGrid_${VERSION}_amd64.deb"
+          mkdir -p dist
+          tar -czf "dist/$archive" -C target/release RustGrid
+          tar -tzvf "dist/$archive"
           SCRIPT
 
           docker run --rm --platform linux/amd64 \
@@ -263,17 +213,15 @@ jobs:
             -v "$HOME/.cargo/registry:/root/.cargo/registry" \
             -v "$HOME/.cargo/git:/root/.cargo/git" \
             -v "$RUNNER_TEMP/build-kylin.sh:/build-kylin.sh:ro" \
-            -e TAG="$TAG" \
             -e VERSION="$VERSION" \
-            -e REPO="$REPO" \
             ubuntu:20.04 bash /build-kylin.sh
           ls -lh dist
 
-      - name: Upload package
+      - name: Upload archive
         uses: actions/upload-artifact@v4
         with:
-          name: kylin-x64-deb
-          path: dist/*.deb
+          name: kylin-x64-archive
+          path: dist/*.tar.gz
           if-no-files-found: error
 
   release:
@@ -282,37 +230,41 @@ jobs:
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Download package
+      - name: Download archive
         uses: actions/download-artifact@v4
         with:
-          name: kylin-x64-deb
+          name: kylin-x64-archive
           path: dist
 
       - name: Write checksums and release notes
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          REPO: ${{ github.repository }}
           UPSTREAM: ${{ env.UPSTREAM_REPOSITORY }}
         run: |
           set -euo pipefail
-          (cd dist && sha256sum ./*.deb > SHA256SUMS-kylin && cat SHA256SUMS-kylin)
+          (cd dist && sha256sum ./*.tar.gz > SHA256SUMS-kylin && cat SHA256SUMS-kylin)
           cat > release-notes.md <<EOF
-          自动同步上游 [${UPSTREAM}](https://github.com/${UPSTREAM}) 的 \`${TAG}\` 并为银河麒麟桌面 V10 SP1 x86_64 构建。
+          自动同步上游 [${UPSTREAM}](https://github.com/${UPSTREAM}) 的 \`${TAG}\` 并为银河麒麟桌面 V10 SP1 x86_64 构建单文件解压包。
 
-          ### 安装
+          ### 运行
 
           \`\`\`bash
-          sudo dpkg -i RustGrid_${VERSION}_amd64.deb
-          sudo apt-get -f install   # 如果缺少依赖
+          tar -xzf RustGrid-${VERSION}-linux-kylin-x64.tar.gz
+          chmod +x RustGrid
+          ./RustGrid
           \`\`\`
 
-          卸载：\`sudo apt-get remove rustgrid\`
+          解压后只有一个可执行文件 \`RustGrid\`，直接运行即可。需要加入 PATH 时：
+
+          \`\`\`bash
+          sudo install -m 0755 RustGrid /usr/local/bin/RustGrid
+          \`\`\`
 
           ### 构建说明
 
           - 构建环境：Ubuntu 20.04（glibc 2.31，与麒麟 V10 SP1 x86_64 的 ABI 基线一致）
-          - 包内命令：\`rustgrid\`，并在应用菜单中提供 RustGrid 图标与桌面项
+          - 压缩包内只有 \`RustGrid\`，不包含安装脚本或依赖包
           - 校验文件：\`SHA256SUMS-kylin\`
 
           其他平台请使用[上游 Release](https://github.com/${UPSTREAM}/releases/tag/${TAG})。
@@ -327,7 +279,7 @@ jobs:
           name: RustGrid ${{ needs.prepare.outputs.version }} (麒麟 x64)
           body_path: release-notes.md
           files: |
-            dist/*.deb
+            dist/*.tar.gz
             dist/SHA256SUMS-kylin
           draft: false
           prerelease: false
