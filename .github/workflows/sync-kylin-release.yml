@@ -267,6 +267,14 @@ jobs:
           - 压缩包内只有 \`RustGrid\`，不包含安装脚本或依赖包
           - 校验文件：\`SHA256SUMS-kylin\`
 
+          ### 系统依赖
+
+          麒麟桌面默认已带 \`libxkbcommon0\`、\`libxkbcommon-x11-0\`、\`libxcb1\`。若运行时提示缺少库：
+
+          \`\`\`bash
+          sudo apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libxcb1
+          \`\`\`
+
           其他平台请使用[上游 Release](https://github.com/${UPSTREAM}/releases/tag/${TAG})。
           EOF
           cat release-notes.md
