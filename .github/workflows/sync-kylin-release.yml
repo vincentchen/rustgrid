@@ -6,6 +6,11 @@
 # newer Kylin releases (a newer glibc can run older binaries, never the reverse).
 #
 # The schedule is 08:00 Asia/Shanghai. GitHub cron is always UTC, hence 00:00.
+#
+# Tag pushes use GITHUB_TOKEN. GitHub does not grant it the `workflows` permission, so a tag whose
+# commit changes a file under .github/workflows can be rejected; the release step then creates the
+# tag. To make tag syncing unconditional, add a personal access token with `repo` + `workflow`
+# scopes as the repository secret SYNC_TOKEN.
 name: Sync upstream and release Kylin x64
 
 on:
@@ -55,8 +60,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.tag }}
           FORCE: ${{ inputs.force }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -n "${SYNC_TOKEN:-}" ]; then
+            git config --local --unset-all http.https://github.com/.extraheader || true
+            git remote set-url origin "https://x-access-token:${SYNC_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
           git remote add upstream "$UPSTREAM_URL" 2>/dev/null || git remote set-url upstream "$UPSTREAM_URL"
           git fetch --tags --force --quiet upstream
 
