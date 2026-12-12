@@ -41,6 +41,7 @@ jobs:
     outputs:
       tag: ${{ steps.tags.outputs.tag }}
       version: ${{ steps.tags.outputs.version }}
+      sha: ${{ steps.tags.outputs.sha }}
       release: ${{ steps.tags.outputs.release }}
     steps:
       - name: Check out the fork
@@ -76,20 +77,16 @@ jobs:
             exit 1
           fi
           version="${tag#v}"
+          sha="$(git rev-parse "refs/tags/$tag^{commit}")"
 
-          # Copy every upstream tag the fork is missing. Existing tags are never moved, so a
-          # release already published here keeps its original commit.
-          existing="$(git ls-remote --refs --tags origin 'refs/tags/v*' | sed 's|.*refs/tags/||')"
-          missing=()
-          while IFS= read -r candidate; do
-            [ -n "$candidate" ] || continue
-            grep -qx "$candidate" <<< "$existing" || missing+=("refs/tags/$candidate")
-          done < <(git tag -l 'v*')
-          if ((${#missing[@]})); then
-            echo "Pushing missing tags: ${missing[*]}"
-            git push origin "${missing[@]}"
-          else
-            echo "All upstream tags already exist in the fork"
+          # Mirror the selected upstream tag into the fork. Existing tags are never moved, so a
+          # release already published here keeps its original commit. GITHUB_TOKEN cannot push a
+          # tag that introduces a workflow-file change; the release step then creates the tag
+          # instead, so a failure here is not fatal.
+          if git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag $tag already exists in the fork"
+          elif ! git push origin "refs/tags/$tag"; then
+            echo "::warning::GITHUB_TOKEN could not push $tag (workflow files); the release step will create the tag"
           fi
 
           release=true
@@ -103,9 +100,10 @@ jobs:
             fi
           fi
 
-          echo "Selected $tag (version $version, build=$release)"
+          echo "Selected $tag (version $version, commit $sha, build=$release)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
   build:
@@ -115,9 +113,12 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     steps:
-      - name: Check out ${{ needs.prepare.outputs.tag }}
+      # The source always comes from upstream: even if the fork's tag could not be created, the
+      # release is built from the exact commit the upstream tag points at.
+      - name: Check out upstream ${{ needs.prepare.outputs.tag }}
         uses: actions/checkout@v4
         with:
+          repository: ${{ env.UPSTREAM_REPOSITORY }}
           ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Cache Cargo downloads
@@ -307,6 +308,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
           name: RustGrid ${{ needs.prepare.outputs.version }} (麒麟 x64)
           body_path: release-notes.md
           files: |
