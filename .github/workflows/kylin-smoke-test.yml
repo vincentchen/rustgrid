@@ -16,6 +16,11 @@ on:
         required: false
         default: ''
         type: string
+      diagnostics:
+        description: Run the EGL/Renderer probes as well
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -52,4 +57,6 @@ jobs:
           ls -l unpacked
 
       - name: Start the binary inside Kylin V10 SP1
+        env:
+          KYLIN_DIAG: ${{ inputs.diagnostics && '1' || '0' }}
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid

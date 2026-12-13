@@ -8,11 +8,13 @@
 # its GPU has no usable Vulkan driver.
 #
 # Usage: kylin-smoke-test.sh /path/to/RustGrid
+# Env: KYLIN_DIAG=1 also runs the EGL/Vulkan diagnostics.
 set -euo pipefail
 
 BIN=$(readlink -f "${1:?usage: kylin-smoke-test.sh /path/to/RustGrid}")
 IMAGE=${KYLIN_IMAGE:-ghcr.io/distrotwin/kylin:v10sp1-base}
 RUN_SECONDS=${KYLIN_RUN_SECONDS:-120}
+DIAG=${KYLIN_DIAG:-0}
 WORK=${KYLIN_WORK:-$(mktemp -d)}
 mkdir -p "$WORK"
 
@@ -22,6 +24,7 @@ docker run --rm --platform linux/amd64 \
   -v "$BIN:/opt/rustgrid/RustGrid:ro" \
   -v "$WORK:/out" \
   -e RUN_SECONDS="$RUN_SECONDS" \
+  -e DIAG="$DIAG" \
   "$IMAGE" bash -c '
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -49,6 +52,86 @@ ldd /opt/rustgrid/RustGrid | tee /out/ldd.txt
 Xvfb :99 -screen 0 1600x1000x24 >/tmp/xvfb.log 2>&1 &
 sleep 3
 export DISPLAY=:99 RUST_LOG=info HOME=/root
+
+if [ "${DIAG}" = 1 ]; then
+  # Why can wgpu not use the GL adapter on this userland? Its gles backend only
+  # treats a surface as presentable when an EGL config is EGL_NATIVE_RENDERABLE,
+  # and Mesa on a GPU-less X server may only offer WINDOW_BIT configs. Probe the
+  # three tiers wgpu-hal asks for, then try to present through the weak one.
+  $APT install -y -qq --no-install-recommends gcc libc6-dev libegl1-mesa-dev libx11-dev >/dev/null
+  cat > /tmp/eglprobe.c <<'"'"'EOF'"'"'
+#include <EGL/egl.h>
+#include <X11/Xlib.h>
+#include <stdio.h>
+#include <string.h>
+
+static void try_tier(const char *name, EGLDisplay d, const EGLint *attrs) {
+    EGLConfig cfg[512];
+    EGLint n = 0;
+    EGLBoolean ok = eglChooseConfig(d, attrs, cfg, 512, &n);
+    printf("%-14s ok=%d configs=%d err=0x%x\n", name, ok, n, eglGetError());
+    for (int i = 0; i < n && i < 3; i++) {
+        EGLint vid = 0, native = 0, alpha = 0;
+        eglGetConfigAttrib(d, cfg[i], EGL_NATIVE_VISUAL_ID, &vid);
+        eglGetConfigAttrib(d, cfg[i], EGL_NATIVE_RENDERABLE, &native);
+        eglGetConfigAttrib(d, cfg[i], EGL_ALPHA_SIZE, &alpha);
+        printf("  cfg%d visual=0x%x native_renderable=%d alpha=%d\n", i, vid, native, alpha);
+    }
+}
+
+int main(void) {
+    Display *x = XOpenDisplay(NULL);
+    if (!x) { puts("probe: XOpenDisplay failed"); return 2; }
+    EGLDisplay d = eglGetDisplay((EGLNativeDisplayType)x);
+    EGLint maj, min;
+    if (!eglInitialize(d, &maj, &min)) { printf("probe: eglInitialize failed 0x%x\n", eglGetError()); return 3; }
+    printf("probe: EGL vendor=%s version=%s\n", eglQueryString(d, EGL_VENDOR), eglQueryString(d, EGL_VERSION));
+
+    EGLint tier0[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE};
+    EGLint tier1[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                      EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE};
+    EGLint tier2[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                      EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+                      EGL_NATIVE_RENDERABLE, EGL_TRUE, EGL_NONE};
+    try_tier("tier0", d, tier0);
+    try_tier("tier1", d, tier1);
+    try_tier("tier2", d, tier2);
+
+    /* Present to a depth-32 window the way gpui does, with the weak config. */
+    EGLConfig cfg[512];
+    EGLint n = 0;
+    eglChooseConfig(d, tier1, cfg, 512, &n);
+    if (n > 0) {
+        XVisualInfo vi = {0}, *vis = NULL;
+        int cnt = 0;
+        EGLint vid = 0;
+        eglGetConfigAttrib(d, cfg[0], EGL_NATIVE_VISUAL_ID, &vid);
+        vi.visualid = vid;
+        vis = XGetVisualInfo(x, VisualIDMask, &vi, &cnt);
+        printf("probe: tier1 visual 0x%x found=%d depth=%d\n", vid, cnt, vis ? vis[0].depth : -1);
+        if (cnt > 0) {
+            XSetWindowAttributes swa;
+            memset(&swa, 0, sizeof swa);
+            swa.colormap = XCreateColormap(x, DefaultRootWindow(x), vis[0].visual, AllocNone);
+            swa.event_mask = StructureNotifyMask;
+            Window w = XCreateWindow(x, DefaultRootWindow(x), 0, 0, 320, 200, 0, vis[0].depth,
+                                     InputOutput, vis[0].visual, CWColormap | CWEventMask, &swa);
+            XMapWindow(x, w);
+            XSync(x, False);
+            EGLSurface s = eglCreateWindowSurface(d, cfg[0], (EGLNativeWindowType)w, NULL);
+            printf("probe: eglCreateWindowSurface=%p err=0x%x\n", (void *)s, eglGetError());
+            if (s != EGL_NO_SURFACE) {
+                eglMakeCurrent(d, s, s, EGL_NO_CONTEXT);
+                printf("probe: eglSwapBuffers=%d err=0x%x\n", eglSwapBuffers(d, s), eglGetError());
+            }
+        }
+    }
+    return 0;
+}
+EOF
+  gcc -O1 -o /tmp/eglprobe /tmp/eglprobe.c -lEGL -lX11 && /tmp/eglprobe 2>&1 | tee /out/eglprobe.txt
+fi
+
 timeout "$RUN_SECONDS" /opt/rustgrid/RustGrid >/tmp/app.log 2>&1
 echo "$?" > /out/rc
 grep -E "GPU adapter|Selected GPU|panicked|No GPU|ERROR" /tmp/app.log || true
