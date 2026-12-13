@@ -35,7 +35,7 @@ find /usr/share/fonts -type f 2>/dev/null | sort | head -n 40 || echo "(none)"
 APT="apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false"
 $APT update -qq
 $APT install -y -qq --no-install-recommends \
-  xvfb xauth fonts-dejavu-core fonts-noto-cjk fonts-noto-mono \
+  xvfb xauth x11-apps x11-utils xdotool netpbm fonts-dejavu-core fonts-noto-cjk fonts-noto-mono \
   libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-xkb1 libxcb-render0 \
   libxcb-shape0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libx11-6 libx11-xcb1 \
   libfontconfig1 libfreetype6 libxcursor1 libvulkan1 libegl1 libgles2 libglvnd0 \
@@ -344,6 +344,60 @@ PYEOF
   fi
 fi
 
+if [ "${DIAG}" != 1 ]; then
+  # Text visibility pre-check: staying alive does not prove glyphs were drawn (on the
+  # GLES context the window appeared but text was effectively transparent). Launch
+  # briefly, screenshot the app window, and require a healthy number of dark pixels.
+  cat > /tmp/analyze_ppm.py <<'"'"'PYEOF'"'"'
+import sys
+from collections import Counter
+data = open(sys.argv[1], "rb").read()
+tokens = []
+i = 0
+while len(tokens) < 4:
+    while i < len(data) and data[i] in (32, 9, 13, 10):
+        i += 1
+    if data[i:i+1] == b"#":
+        while i < len(data) and data[i] not in (10, 13):
+            i += 1
+        continue
+    j = i
+    while i < len(data) and data[i] not in (32, 9, 13, 10):
+        i += 1
+    tokens.append(data[j:i])
+    if len(tokens) == 4:
+        i += 1
+        break
+w, h = int(tokens[1]), int(tokens[2])
+px = data[i:i + w * h * 3]
+counts = Counter()
+dark = 0
+for k in range(0, len(px) - 2, 3):
+    r, g, b = px[k], px[k + 1], px[k + 2]
+    counts[(r, g, b)] += 1
+    if 0.2126 * r + 0.7152 * g + 0.0722 * b < 100:
+        dark += 1
+print("SCREENSTAT unique_colours=%d dark_pixels=%d total=%d" % (len(counts), dark, w * h))
+PYEOF
+  RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-pre.log 2>&1 &
+  pre_pid=$!
+  sleep 20
+  wid=$(xdotool search --name RustGrid 2>/dev/null | head -n 1 || true)
+  if [ -n "${wid:-}" ] && command -v xwd >/dev/null && command -v xwdtopnm >/dev/null; then
+    xwd -silent -id "$wid" -out /tmp/screen.xwd 2>/dev/null || true
+    xwdtopnm /tmp/screen.xwd > /tmp/screen.ppm 2>/dev/null || true
+  fi
+  kill "$pre_pid" 2>/dev/null || true
+  sleep 2
+  kill -9 "$pre_pid" 2>/dev/null || true
+  if [ -f /tmp/screen.ppm ]; then
+    python3 /tmp/analyze_ppm.py /tmp/screen.ppm | tee /out/textstats || true
+    cp /tmp/screen.ppm /out/screen.ppm || true
+  else
+    echo "SCREENSTAT capture_failed=1" | tee /out/textstats || true
+  fi
+fi
+
 timeout "$RUN_SECONDS" /opt/rustgrid/RustGrid >/tmp/app.log 2>&1
 echo "$?" > /out/rc
 grep -E "GPU adapter|Selected GPU|panicked|No GPU|ERROR|resolves to" /tmp/app.log || true
@@ -371,6 +425,16 @@ fi
 if grep -q "failed to resolve font" "$WORK/app.log"; then
   echo '::error::RustGrid could not resolve a font on Kylin; text would be invisible, see the log above' >&2
   exit 1
+fi
+if [ -f "$WORK/textstats" ]; then
+  cat "$WORK/textstats"
+  uc=$(grep -oE 'unique_colours=[0-9]+' "$WORK/textstats" | head -n 1 | cut -d= -f2 || true)
+  dp=$(grep -oE 'dark_pixels=[0-9]+' "$WORK/textstats" | head -n 1 | cut -d= -f2 || true)
+  echo "text visibility: unique_colours=${uc:-?} dark_pixels=${dp:-?}"
+  if [ -z "${uc:-}" ] || [ -z "${dp:-}" ] || [ "$uc" -lt 50 ] || [ "$dp" -lt 3000 ]; then
+    echo '::error::the app window on Kylin has no readable text (too few dark pixels); see the screenshot stats above' >&2
+    exit 1
+  fi
 fi
 
 echo 'OK: RustGrid stayed up on Kylin desktop V10 SP1'
