@@ -1,0 +1,38 @@
+# wgpu-hal patches
+
+`vendor/wgpu-hal` is the crates.io `wgpu-hal` 30.0.1 release (the version `gpui-fast-wgpu`
+0.1.19 pins) with the change below. Keep it in step with that release: when the pin moves, take
+the new release's sources and re-apply the hunk rather than merging this copy forward.
+
+## Present to an XCB window on Mesa before 21
+
+`src/gles/egl.rs`, in `Instance::init`: when the window reports an `Xcb` display handle and the
+EGL client exposes `EGL_EXT_platform_x11` but not `EGL_EXT_platform_xcb`, the instance used to
+fall through to the surfaceless platform. Surfaceless has no window configs, so
+`choose_config` (also in this file) settled on an off-screen config, the surface was marked
+`presentable: false`, and `Surface::get_capabilities` reported no formats. An application with
+only the GL backend — no working Vulkan driver — then could not open a window at all:
+
+```
+ERROR wgpu_hal::vulkan::instance: enumerate_adapters: Initialization of an object has failed
+ INFO gpui_wgpu::wgpu_context: Adapter llvmpipe (LLVM 11.0.0, 128 bits) (Gl) failed: no compatible surface formats
+thread 'main' panicked: failed to open the main window: No GPU adapter found that can configure the display surface
+```
+
+Mesa 21 and newer expose `EGL_EXT_platform_xcb` and never reached the fallback. Kylin V10 SP1
+ships Mesa 20.0.8, so on a Kylin machine whose GPU has no Vulkan driver (a VM with llvmpipe, or
+a GPU the shipped ICDs do not cover) the app died on start. The patched arm asks for the X11
+platform display instead; EGL opens its own X connection through `$DISPLAY` and window ids are
+valid on that connection, so the surface can present.
+
+Drop this patch once the pinned wgpu-hal no longer needs it.
+
+## Pass an XCB window id to EGL by value
+
+`src/gles/egl.rs`, in `Surface::configure`: an `Xcb` window was handed to `eglCreateWindowSurface`
+as a pointer to its id. EGL's native window type for a window is the id itself, and Mesa's X11
+platform reads the value as the XID, so it rejected the pointer with `EGL_BAD_NATIVE_WINDOW`. With
+both hunks the GL backend creates a surface on Mesa 20; without either, a Vulkan-less Kylin
+machine still cannot open a window. Windows resolved through the surfaceless platform keep the old
+pointer form, which is moot because that platform cannot present.
+

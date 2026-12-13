@@ -301,6 +301,22 @@ jobs:
           sudo apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libxcb1
           \`\`\`
 
+          ### 显示与驱动
+
+          程序优先使用 Vulkan，不可用时退到 OpenGL。麒麟 V10 SP1 自带的 Mesa 20 不含软件
+          Vulkan 驱动，因此在没有可用显卡驱动的机器（虚拟机、未被 ICD 覆盖的显卡）上会走
+          OpenGL 软件渲染；本构建修复了这条回退路径在麒麟上无法创建窗口的问题（上游 wgpu
+          对 XCB 窗口与 Mesa 20 的组合处理不当）。
+
+          有独立/集成显卡时安装厂商驱动或 \`mesa-vulkan-drivers\` 可获得硬件加速：
+
+          \`\`\`bash
+          sudo apt-get install -y mesa-vulkan-drivers
+          \`\`\`
+
+          每个版本在发布前都会在麒麟 V10 SP1 用户空间（glibc 2.31、Mesa 20.0.8）内启动并
+          保持运行 120 秒，通过后才发布。
+
           其他平台请使用[上游 Release](https://github.com/${UPSTREAM}/releases/tag/${TAG})。
           EOF
           cat release-notes.md

@@ -195,6 +195,15 @@ libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
 # round. 3.10.2 is the newest 3.10 with its security patches. See
 # `vendor/mongodb/RUSTGRID_PATCHES.md`.
 mongodb = { path = "vendor/mongodb" }
+# wgpu-hal 30.0.1 that lets the GL backend present to an XCB window on Mesa before 21 (Kylin V10
+# SP1 ships Mesa 20.0.8, whose EGL has EGL_EXT_platform_x11 but not EGL_EXT_platform_xcb). Without
+# this a machine with no usable Vulkan driver cannot open a window at all. See
+# `vendor/wgpu-hal/RUSTGRID_PATCHES.md`.
+wgpu-hal = { path = "vendor/wgpu-hal" }
+# gpui-fast-linux 0.1.22 that only asks for an ARGB (transparent) X11 visual when the compositor
+# has a GPU to present it, so a machine running llvmpipe still gets a window it can paint. See
+# `vendor/gpui-fast-linux/RUSTGRID_PATCHES.md`.
+gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
 
 [profile.dev]
 # Debug artifacts used to dwarf the sources: `target/debug` passed 40 GB, almost all of it DWARF
