@@ -179,10 +179,45 @@ int main(void) {
             surf(d2, cfg2[0], w2, "default display, by value", 0);
         }
     }
+
+    /* wgpu-hal prefers a desktop GL 3.3 context; llvmpipe caps there, and naga will not emit
+       compute shaders for GLSL 330, which kills device creation. Check what GLES offers. */
+    {
+        extern const unsigned char *glGetString(unsigned int);
+        EGLConfig cfg3[512];
+        EGLint n3 = 0;
+        eglBindAPI(EGL_OPENGL_ES_API);
+        eglChooseConfig(d2, wgpu_attrs, cfg3, 512, &n3);
+        for (int minor = 2; minor >= 0; minor--) {
+            EGLint attrs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, minor, EGL_NONE};
+            EGLContext c3 = eglCreateContext(d2, cfg3[0], EGL_NO_CONTEXT, attrs);
+            printf("probe: GLES 3.%d context=%p err=0x%x\n", minor, (void *)c3, eglGetError());
+            if (c3 == EGL_NO_CONTEXT) continue;
+            if (eglMakeCurrent(d2, EGL_NO_SURFACE, EGL_NO_SURFACE, c3)) {
+                printf("probe: GLES version=%s shading=%s\n",
+                       glGetString(0x1F02), glGetString(0x8B8C));
+            }
+            break;
+        }
+        /* And the best desktop GL this driver will give us. */
+        eglBindAPI(EGL_OPENGL_API);
+        for (int major = 4; major >= 3; major--) {
+            EGLint attrs[] = {EGL_CONTEXT_MAJOR_VERSION, major,
+                              EGL_CONTEXT_MINOR_VERSION, major == 4 ? 3 : 3, EGL_NONE};
+            EGLContext c4 = eglCreateContext(d2, cfg3[0], EGL_NO_CONTEXT, attrs);
+            printf("probe: desktop GL %d.x context=%p err=0x%x\n", major, (void *)c4, eglGetError());
+            if (c4 == EGL_NO_CONTEXT) continue;
+            if (eglMakeCurrent(d2, EGL_NO_SURFACE, EGL_NO_SURFACE, c4)) {
+                printf("probe: desktop version=%s shading=%s\n",
+                       glGetString(0x1F02), glGetString(0x8B8C));
+            }
+            break;
+        }
+    }
     return 0;
 }
 EOF
-  gcc -O1 -o /tmp/eglprobe /tmp/eglprobe.c -lEGL -lX11 && /tmp/eglprobe 2>&1 | tee /out/eglprobe.txt
+  gcc -O1 -o /tmp/eglprobe /tmp/eglprobe.c -lEGL -lX11 -lGLESv2 -lGL && /tmp/eglprobe 2>&1 | tee /out/eglprobe.txt
 fi
 
 if [ "${DIAG}" = 1 ]; then
