@@ -708,7 +708,11 @@ impl WgpuContext {
         let required_usages = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
         let bgra_features = adapter.get_texture_format_features(wgpu::TextureFormat::Bgra8Unorm);
         let rgba_features = adapter.get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm);
-        #[cfg(target_family = "wasm")]
+        // RUSTGRID_PATCH: on the GL backend prefer Rgba8Unorm atlas textures on native too
+        // (not just wasm). On Mesa 20 llvmpipe (Kylin V10 SP1) the Bgra8Unorm atlas textures
+        // sample back as transparent, so text and icons drawn from them are invisible even
+        // though untextured shapes render. Rgba8Unorm uploads take the swizzled path in
+        // wgpu_atlas and render correctly there.
         if adapter.get_info().backend == wgpu::Backend::Gl
             && rgba_features.allowed_usages.contains(required_usages)
         {

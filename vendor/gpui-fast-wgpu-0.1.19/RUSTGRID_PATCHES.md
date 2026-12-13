@@ -39,3 +39,14 @@ loader now retries with the monospace families desktops actually install — Dej
 Noto Sans Mono, Liberation Mono, Ubuntu Mono, Noto Sans Mono CJK — in that order. Sans
 families are untouched: their fallback is the text system's stack, which knows the kind
 being asked for.
+
+## Prefer Rgba8Unorm atlas textures on the GL backend
+
+`src/wgpu_context.rs`, in `select_color_texture_format`: the GL→Rgba8Unorm preference
+existed only for wasm. On native GL the Bgra8Unorm atlas format was picked whenever the
+adapter allowed it. On Kylin V10 SP1's Mesa 20.0.8 llvmpipe (GLES 3.1 context), textures
+in that format sample back as transparent: the window, borders and untextured shapes
+render, but text glyphs and icons — everything drawn from the color atlas — are
+invisible (verified by window screenshot on Kylin V10 SP1: 221 dark pixels in the whole
+window, versus a normally rendered UI). Preferring Rgba8Unorm on GL as well takes the
+swizzled upload path in `wgpu_atlas` and renders correctly there. Vulkan is unaffected.
