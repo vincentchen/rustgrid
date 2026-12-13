@@ -395,13 +395,40 @@ impl CosmicTextSystemState {
 
         let name = gpui::font_name_with_fallbacks(name, &self.system_font_fallback);
 
-        let families = self
+        let mut families = self
             .font_system
             .db()
             .faces()
             .filter(|face| face.families.iter().any(|family| *name == family.0))
             .map(|face| (face.id, face.post_script_name.clone()))
             .collect::<SmallVec<[_; 4]>>();
+
+        // RUSTGRID_PATCH: a monospace family that is not installed (RustGrid's editor default
+        // on Linux is "Droid Sans Mono", which neither Ubuntu nor Kylin ships) used to resolve
+        // to a proportional fallback from the text system's stack, or not at all. Retry with
+        // the monospace families desktop distros actually install. Sans families are left to
+        // the text system's fallback stack, which knows the requested kind.
+        if families.is_empty() && name.to_ascii_lowercase().contains("mono") {
+            for alternate in [
+                "DejaVu Sans Mono",
+                "Noto Sans Mono",
+                "Liberation Mono",
+                "Ubuntu Mono",
+                "Noto Sans Mono CJK SC",
+                "Noto Sans Mono CJK",
+            ] {
+                families = self
+                    .font_system
+                    .db()
+                    .faces()
+                    .filter(|face| face.families.iter().any(|family| alternate == family.0))
+                    .map(|face| (face.id, face.post_script_name.clone()))
+                    .collect();
+                if !families.is_empty() {
+                    break;
+                }
+            }
+        }
 
         let cosmic_features = cosmic_font_features(features)?;
 

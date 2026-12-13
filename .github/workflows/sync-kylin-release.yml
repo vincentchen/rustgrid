@@ -136,12 +136,12 @@ jobs:
           repository: ${{ env.UPSTREAM_REPOSITORY }}
           ref: ${{ needs.prepare.outputs.tag }}
 
-      # The Kylin archive carries three renderer fixes that upstream does not have yet (see
-      # vendor/wgpu-hal/RUSTGRID_PATCHES.md, vendor/gpui-fast-linux*/RUSTGRID_PATCHES.md and
-      # vendor/gpui-fast-wgpu*/RUSTGRID_PATCHES.md in this repository): without them the app cannot
-      # open a window on Kylin V10 SP1 machines that have no usable Vulkan driver. They live on
-      # the fork's main branch, so they are overlaid onto the upstream tree here instead of being
-      # merged into it.
+      # The Kylin archive carries renderer and font fixes that upstream does not have yet (see
+      # vendor/wgpu-hal/RUSTGRID_PATCHES.md, vendor/gpui-fast-linux*/RUSTGRID_PATCHES.md,
+      # vendor/gpui-fast-wgpu*/RUSTGRID_PATCHES.md and vendor/gpui-fast*/RUSTGRID_PATCHES.md in
+      # this repository): without them the app cannot open a window, or shows no text, on Kylin
+      # V10 SP1 machines that have no usable Vulkan driver. They live on the fork's main branch,
+      # so they are overlaid onto the upstream tree here instead of being merged into it.
       - name: Check out the fork patches
         uses: actions/checkout@v4
         with:
@@ -192,8 +192,17 @@ jobs:
               sys.exit(f"::error::Cargo.lock pins gpui-fast-wgpu {wgpu_lock}, no matching "
                        f"vendored copy; vendor it (with the instance-flags patch) first")
 
+          # gpui-fast: same version split again.
+          fast_lock = locked_version("gpui-fast")
+          fast_dir = overlay / "gpui-fast"
+          if fast_lock == "0.1.19":
+              fast_dir = overlay / "gpui-fast-0.1.19"
+          if fast_lock is None or not fast_dir.is_dir() or crate_version(fast_dir) != fast_lock:
+              sys.exit(f"::error::Cargo.lock pins gpui-fast {fast_lock}, no matching "
+                       f"vendored copy; vendor it (with the CJK fallback-stack patch) first")
+
           for dest, src in (("vendor/wgpu-hal", hal_dir), ("vendor/gpui-fast-linux", linux_dir),
-                            ("vendor/gpui-fast-wgpu", wgpu_dir)):
+                            ("vendor/gpui-fast-wgpu", wgpu_dir), ("vendor/gpui-fast", fast_dir)):
               shutil.rmtree(dest, ignore_errors=True)
               shutil.copytree(src, dest)
               print(f"overlaid {dest} (from {src})")
@@ -205,7 +214,7 @@ jobs:
               text = re.sub(
                   r'exclude = \[([^\]]*)\]',
                   lambda m: 'exclude = [' + (m.group(1).rstrip().rstrip(",") + ", " if m.group(1).strip() else "")
-                             + '"vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-wgpu"]',
+                             + '"vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-wgpu", "vendor/gpui-fast"]',
                   text, count=1)
           anchor = 'mongodb = { path = "vendor/mongodb" }'
           if anchor not in text:
@@ -220,13 +229,16 @@ jobs:
           gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
           # gpui-fast-wgpu that leaves the indirect-draw validation flag off, whose internal
           # compute pipelines crash Mesa 20'\''s llvmpipe at device creation.
-          gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }''', 1)
+          gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
+          # gpui-fast whose fallback stack tries CJK families before DejaVu Sans, so Chinese
+          # text renders on Kylin instead of landing on a Latin-only font.
+          gpui-fast = { path = "vendor/gpui-fast" }''', 1)
           cargo_toml.write_text(text)
 
           # Path patches carry no registry source/checksum in the lock file.
           lock_path = Path("Cargo.lock")
           lock_text = lock_path.read_text()
-          for name in ("wgpu-hal", "gpui-fast-linux", "gpui-fast-wgpu"):
+          for name in ("wgpu-hal", "gpui-fast-linux", "gpui-fast-wgpu", "gpui-fast"):
               pattern = re.compile(
                   rf'(name = "{re.escape(name)}"\nversion = "[^"]+"\n)'
                   rf'(?:source = "[^"]*"\n)?(?:checksum = "[^"]*"\n)?')
@@ -234,10 +246,11 @@ jobs:
           lock_path.write_text(lock_text)
           print("Cargo.toml/Cargo.lock point at the vendored crates")
           PY
-          grep -rn "RUSTGRID_PATCH" vendor/wgpu-hal/src/gles/egl.rs vendor/gpui-fast-linux/src/linux/x11/window.rs vendor/gpui-fast-wgpu/src/wgpu_context.rs | head
+          grep -rn "RUSTGRID_PATCH" vendor/wgpu-hal/src/gles/egl.rs vendor/gpui-fast-linux/src/linux/x11/window.rs vendor/gpui-fast-wgpu/src/wgpu_context.rs vendor/gpui-fast-wgpu/src/cosmic_text_system.rs vendor/gpui-fast/src/text_system.rs | head
           grep -n 'wgpu-hal = { path' Cargo.toml
           grep -n 'gpui-fast-linux = { path' Cargo.toml
           grep -n 'gpui-fast-wgpu = { path' Cargo.toml
+          grep -n 'gpui-fast = { path' Cargo.toml
           rm -rf .fork-overlay
 
       - name: Cache Cargo downloads
@@ -403,6 +416,12 @@ jobs:
 
           \`\`\`bash
           sudo apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libxcb1
+          \`\`\`
+
+          若界面文字显示为空白，通常是缺少中文字体，请安装 \`fonts-noto-cjk\`（麒麟桌面默认应已包含）：
+
+          \`\`\`bash
+          sudo apt-get install -y fonts-noto-cjk fonts-noto-mono
           \`\`\`
 
           ### 显示与驱动

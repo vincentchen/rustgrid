@@ -28,12 +28,14 @@ docker run --rm --platform linux/amd64 \
   "$IMAGE" bash -c '
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
+echo "stock fonts in the image:"
+find /usr/share/fonts -type f 2>/dev/null | sort | head -n 40 || echo "(none)"
 # A stalled connection to the Kylin archive used to hang for minutes; give apt a
 # short timeout so it retries on a fresh connection instead.
 APT="apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false"
 $APT update -qq
 $APT install -y -qq --no-install-recommends \
-  xvfb xauth fonts-dejavu-core \
+  xvfb xauth fonts-dejavu-core fonts-noto-cjk fonts-noto-mono \
   libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-xkb1 libxcb-render0 \
   libxcb-shape0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libx11-6 libx11-xcb1 \
   libfontconfig1 libfreetype6 libxcursor1 libvulkan1 libegl1 libgles2 libglvnd0 \
@@ -259,7 +261,7 @@ fi
 
 timeout "$RUN_SECONDS" /opt/rustgrid/RustGrid >/tmp/app.log 2>&1
 echo "$?" > /out/rc
-grep -E "GPU adapter|Selected GPU|panicked|No GPU|ERROR" /tmp/app.log || true
+grep -E "GPU adapter|Selected GPU|panicked|No GPU|ERROR|resolves to" /tmp/app.log || true
 tail -c 4000 /tmp/app.log
 cp /tmp/app.log /out/app.log
 [ -f /tmp/app-diag.log ] && cp /tmp/app-diag.log /out/app-diag.log || true
@@ -279,6 +281,10 @@ if [ "$rc" != 124 ]; then
 fi
 if grep -qiE 'panicked|No GPU adapter' "$WORK/app.log"; then
   echo '::error::RustGrid did not reach a renderer on Kylin; see the log above' >&2
+  exit 1
+fi
+if grep -q "failed to resolve font" "$WORK/app.log"; then
+  echo '::error::RustGrid could not resolve a font on Kylin; text would be invisible, see the log above' >&2
   exit 1
 fi
 

@@ -20,7 +20,7 @@ members = [
     "tools/rgbench",
 ]
 # Patched third-party crates (see `[patch.crates-io]`), not workspace members.
-exclude = ["vendor/sqlx-mysql", "vendor/libsqlite3-sys", "vendor/mongodb", "vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-linux-0.1.19", "vendor/gpui-fast-wgpu", "vendor/gpui-fast-wgpu-0.1.19"]
+exclude = ["vendor/sqlx-mysql", "vendor/libsqlite3-sys", "vendor/mongodb", "vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-linux-0.1.19", "vendor/gpui-fast-wgpu", "vendor/gpui-fast-wgpu-0.1.19", "vendor/gpui-fast", "vendor/gpui-fast-0.1.19"]
 
 [workspace.package]
 version = "0.1.23"
@@ -208,6 +208,10 @@ gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
 # compiling the internal compute pipelines it creates at device creation. See
 # `vendor/gpui-fast-wgpu/RUSTGRID_PATCHES.md`.
 gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
+# gpui-fast whose fallback stack tries CJK families before DejaVu Sans, so a Chinese desktop
+# (Kylin V10 SP1) does not lose every CJK glyph to a Latin-only font. See
+# `vendor/gpui-fast/RUSTGRID_PATCHES.md`.
+gpui-fast = { path = "vendor/gpui-fast" }
 
 [profile.dev]
 # Debug artifacts used to dwarf the sources: `target/debug` passed 40 GB, almost all of it DWARF

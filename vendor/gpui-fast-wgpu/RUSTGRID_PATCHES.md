@@ -27,3 +27,15 @@ buffers before a draw, they do not change what is drawn — so the instance now 
 flags. Drop this patch (i.e. go back to `default()`) once the pinned wgpu no longer turns
 indirect validation on by default in release builds, or once the target Mesa compiles these
 shaders without crashing.
+
+## Fall back to an installed monospace family
+
+`src/cosmic_text_system.rs`, in `load_family`: a requested family with no face in the
+database produced an empty candidate list ("no font found"). RustGrid's editor font on Linux
+defaults to "Droid Sans Mono", which Ubuntu and Kylin do not ship; the miss then resolved
+through the text system's proportional fallback stack (text in the wrong, proportional font,
+when it rendered at all). When the requested name says "mono" and nothing matched, the
+loader now retries with the monospace families desktops actually install — DejaVu Sans Mono,
+Noto Sans Mono, Liberation Mono, Ubuntu Mono, Noto Sans Mono CJK — in that order. Sans
+families are untouched: their fallback is the text system's stack, which knows the kind
+being asked for.
