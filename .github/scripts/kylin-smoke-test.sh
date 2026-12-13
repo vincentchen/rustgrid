@@ -225,6 +225,16 @@ if [ "${DIAG}" = 1 ]; then
   # create_surface failures at debug, hal reports the EGL tier it settled on.
   RUN_SECONDS=10 RUST_LOG="info,wgpu_core=debug,wgpu_hal=debug" timeout 10 /opt/rustgrid/RustGrid >/tmp/app-diag.log 2>&1
   echo "diagnostic run exit: $?"
+  # A crash inside Mesa or the EGL loader leaves no Rust log behind; get a backtrace.
+  $APT install -y -qq --no-install-recommends gdb >/dev/null 2>&1 || true
+  if command -v gdb >/dev/null; then
+    RUST_LOG="info,wgpu_core=debug,wgpu_hal=debug" timeout 120 gdb -batch \
+      -ex run -ex "thread apply all bt 20" \
+      --args /opt/rustgrid/RustGrid > /tmp/app-gdb.log 2>&1 || true
+    echo "gdb run done"
+    grep -E "SIGSEGV|#0 |#1 |#2 |#3 |#4 |#5 " /tmp/app-gdb.log | head -40
+    cp /tmp/app-gdb.log /out/app-gdb.log || true
+  fi
 fi
 
 timeout "$RUN_SECONDS" /opt/rustgrid/RustGrid >/tmp/app.log 2>&1
