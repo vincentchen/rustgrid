@@ -93,9 +93,16 @@ int main(void) {
     EGLint tier2[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                       EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
                       EGL_NATIVE_RENDERABLE, EGL_TRUE, EGL_NONE};
+    EGLint tier2a[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                       EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+                       EGL_NATIVE_RENDERABLE, EGL_TRUE, EGL_ALPHA_SIZE, 8, EGL_NONE};
+    EGLint tier1a[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                       EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_ALPHA_SIZE, 8, EGL_NONE};
     try_tier("tier0", d, tier0);
     try_tier("tier1", d, tier1);
     try_tier("tier2", d, tier2);
+    try_tier("tier1+alpha8", d, tier1a);
+    try_tier("tier2+alpha8", d, tier2a);
 
     /* Present to a depth-32 window the way gpui does, with the weak config. */
     EGLConfig cfg[512];
@@ -132,11 +139,20 @@ EOF
   gcc -O1 -o /tmp/eglprobe /tmp/eglprobe.c -lEGL -lX11 && /tmp/eglprobe 2>&1 | tee /out/eglprobe.txt
 fi
 
+if [ "${DIAG}" = 1 ]; then
+  # Ask wgpu why the GL adapter has no surface formats: core reports
+  # create_surface failures at debug, hal reports the EGL tier it settled on.
+  RUN_SECONDS=10 RUST_LOG="info,wgpu_core=debug,wgpu_hal=debug" timeout 10 /opt/rustgrid/RustGrid >/tmp/app-diag.log 2>&1
+  echo "diagnostic run exit: $?"
+fi
+
 timeout "$RUN_SECONDS" /opt/rustgrid/RustGrid >/tmp/app.log 2>&1
 echo "$?" > /out/rc
 grep -E "GPU adapter|Selected GPU|panicked|No GPU|ERROR" /tmp/app.log || true
 tail -c 4000 /tmp/app.log
 cp /tmp/app.log /out/app.log
+[ -f /tmp/app-diag.log ] && cp /tmp/app-diag.log /out/app-diag.log
+[ -f /tmp/app-diag.log ] && cat /tmp/app-diag.log
 '
 
 if [ -f "$WORK/missing-libs" ]; then
