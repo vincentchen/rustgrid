@@ -265,6 +265,7 @@ if [ "${DIAG}" = 1 ]; then
   tail -c 2000 /tmp/app-shot.log || true
   cp /tmp/app-shot.log /out/app-shot.log || true
   if [ -f /tmp/screen.ppm ]; then
+    cp /tmp/screen.ppm /out/screen.ppm || true
     python3 - /tmp/screen.ppm <<'"'"'PYEOF'"'"' || true
 import sys
 data = open(sys.argv[1], "rb").read()

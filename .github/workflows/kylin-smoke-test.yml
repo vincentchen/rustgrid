@@ -59,4 +59,13 @@ jobs:
       - name: Start the binary inside Kylin V10 SP1
         env:
           KYLIN_DIAG: ${{ inputs.diagnostics && '1' || '0' }}
+          KYLIN_WORK: ${{ runner.temp }}/kylin-work
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
+
+      - name: Upload diag screenshot
+        if: ${{ inputs.diagnostics }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin-screen
+          path: ${{ runner.temp }}/kylin-work/screen.ppm
+          if-no-files-found: ignore
