@@ -848,18 +848,19 @@ impl crate::Instance for Instance {
             // x11rb) fell through to the surfaceless platform below. Surfaceless has no window
             // configs, so the GL backend could never present and an app without Vulkan could
             // not open a window at all. Kylin V10 SP1 ships Mesa 20.0.8, which is exactly that
-            // case. The X11 platform accepts the same window ids, so serve the XCB display
-            // handle from it, letting EGL open its own connection through $DISPLAY.
+            // case. Serve the XCB display handle from the default display instead: window ids
+            // are valid on any connection to the same server, so EGL can present to them.
+            // eglGetPlatformDisplay(EGL_PLATFORM_X11_KHR, NULL, ...) is not an option - Mesa 20
+            // dereferences the null Display* and segfaults, while eglGetDisplay(NULL) opens
+            // the display named by $DISPLAY.
             (Some(Rdh::Xcb(_)), Some(egl)) if client_ext_str.contains("EGL_EXT_platform_x11") => {
-                log::debug!("Using X11 platform for an XCB display handle");
-                let display = unsafe {
-                    egl.get_platform_display(
-                        EGL_PLATFORM_X11_KHR,
-                        khronos_egl::DEFAULT_DISPLAY,
-                        &[khronos_egl::ATTRIB_NONE],
-                    )
-                }
-                .map_err(instance_err("failed to get X11 display for an XCB display handle"))?;
+                log::debug!("Using default display for an XCB display handle");
+                let display = unsafe { egl.get_display(khronos_egl::DEFAULT_DISPLAY) }
+                    .ok_or_else(|| {
+                        crate::InstanceError::new(
+                            "failed to get default display for an XCB display handle".into(),
+                        )
+                    })?;
                 (display, WindowKind::X11)
             }
             x if client_ext_str.contains("EGL_MESA_platform_surfaceless") => {

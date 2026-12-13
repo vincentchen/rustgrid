@@ -21,9 +21,12 @@ thread 'main' panicked: failed to open the main window: No GPU adapter found tha
 
 Mesa 21 and newer expose `EGL_EXT_platform_xcb` and never reached the fallback. Kylin V10 SP1
 ships Mesa 20.0.8, so on a Kylin machine whose GPU has no Vulkan driver (a VM with llvmpipe, or
-a GPU the shipped ICDs do not cover) the app died on start. The patched arm asks for the X11
-platform display instead; EGL opens its own X connection through `$DISPLAY` and window ids are
-valid on that connection, so the surface can present.
+a GPU the shipped ICDs do not cover) the app died on start. The patched arm takes the default display (`eglGetDisplay(EGL_DEFAULT_DISPLAY)`) instead.
+Window ids are valid on any connection to the same server, so the surface can present. Asking
+for the platform display does not work: Mesa 20.0.8 segfaults inside
+`eglGetPlatformDisplay(EGL_PLATFORM_X11_KHR, NULL, ...)` because it dereferences the null
+`Display*` we would have to pass (verified on Kylin V10 SP1 under Xvfb, and the
+`eglGetDisplay(NULL)` path verified the other way).
 
 Drop this patch once the pinned wgpu-hal no longer needs it.
 
