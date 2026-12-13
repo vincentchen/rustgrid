@@ -253,6 +253,13 @@ if [ "${DIAG}" = 1 ]; then
   which import xwd xwininfo xdotool xwdtopnm python3 || true
   echo "font families covering Chinese (fontconfig):"
   fc-list :lang=zh family 2>/dev/null | sort -u | head -n 20 || true
+  if [ "${KYLIN_HIDE_CJK:-0}" = 1 ]; then
+    mkdir -p /tmp/fontstash
+    find /usr/share/fonts -iname "*cjk*" -exec mv -t /tmp/fontstash {} + 2>/dev/null || true
+    echo "hid CJK font files:"
+    ls /tmp/fontstash 2>/dev/null | head -n 20 || true
+    fc-list :lang=zh family 2>/dev/null | sort -u | head -n 20 || true
+  fi
   RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
   shot_pid=$!
   sleep 20

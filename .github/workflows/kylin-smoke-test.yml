@@ -26,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      hide_cjk:
+        description: Move CJK font files away before launching (font experiment)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -65,6 +70,7 @@ jobs:
         env:
           KYLIN_DIAG: ${{ inputs.diagnostics && '1' || '0' }}
           KYLIN_SKIP_NOTO: ${{ inputs.skip_noto && '1' || '0' }}
+          KYLIN_HIDE_CJK: ${{ inputs.hide_cjk && '1' || '0' }}
           KYLIN_WORK: ${{ runner.temp }}/kylin-work
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
 
