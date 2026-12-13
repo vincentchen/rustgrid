@@ -229,10 +229,10 @@ if [ "${DIAG}" = 1 ]; then
   $APT install -y -qq --no-install-recommends gdb >/dev/null 2>&1 || true
   if command -v gdb >/dev/null; then
     RUST_LOG="info,wgpu_core=debug,wgpu_hal=debug" timeout 120 gdb -batch \
-      -ex run -ex "thread apply all bt 20" \
+      -ex run -ex bt -ex "thread apply all bt 8" \
       --args /opt/rustgrid/RustGrid > /tmp/app-gdb.log 2>&1 || true
     echo "gdb run done"
-    grep -E "SIGSEGV|#0 |#1 |#2 |#3 |#4 |#5 " /tmp/app-gdb.log | head -40
+    sed -n '/received signal/,+40p' /tmp/app-gdb.log
     cp /tmp/app-gdb.log /out/app-gdb.log || true
   fi
 fi
