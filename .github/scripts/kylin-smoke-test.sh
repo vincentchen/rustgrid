@@ -252,6 +252,7 @@ if [ "${DIAG}" = 1 ]; then
   RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
   shot_pid=$!
   sleep 20
+  xwininfo -root -children 2>/dev/null | grep -E "0x|Width|Height" | head -n 30 || true
   : > /tmp/import.err
   if command -v xwd >/dev/null && command -v xwdtopnm >/dev/null; then
     xwd -root -silent -out /tmp/screen.xwd 2>>/tmp/import.err || true
@@ -285,20 +286,33 @@ while len(tokens) < 4:
         break
 w, h = int(tokens[1]), int(tokens[2])
 px = data[i:i + w * h * 3]
-step = 1 if w * h <= 200000 else 7
-colors = set()
-s = 0.0
-ss = 0.0
-n = 0
-for k in range(0, len(px) - 2, 3 * step):
-    r, g, b = px[k], px[k + 1], px[k + 2]
-    colors.add((r, g, b))
-    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    s += lum
-    ss += lum * lum
-    n += 1
-mean = s / n
-print("screenshot: %dx%d sampled=%d unique_colours=%d mean_lum=%.1f stddev=%.1f" % (w, h, n, len(colors), mean, (ss / n - mean * mean) ** 0.5))
+from collections import Counter
+counts = Counter()
+minx, miny, maxx, maxy = w, h, -1, -1
+bg = None
+for y in range(h):
+    row = y * w * 3
+    for x in range(w):
+        k = row + x * 3
+        if k + 2 >= len(px):
+            break
+        counts[(px[k], px[k + 1], px[k + 2])] += 1
+print("screenshot: %dx%d unique_colours=%d" % (w, h, len(counts)))
+for col, cnt in counts.most_common(8):
+    print("  colour #%02x%02x%02x pixels=%d (%.2f%%)" % (col[0], col[1], col[2], cnt, 100.0 * cnt / (w * h)))
+bg = counts.most_common(1)[0][0]
+for y in range(h):
+    row = y * w * 3
+    for x in range(w):
+        k = row + x * 3
+        if k + 2 >= len(px):
+            break
+        if (px[k], px[k + 1], px[k + 2]) != bg:
+            if x < minx: minx = x
+            if x > maxx: maxx = x
+            if y < miny: miny = y
+            if y > maxy: maxy = y
+print("  non-background bbox: x=%d..%d y=%d..%d" % (minx, maxx, miny, maxy))
 PYEOF
   else
     echo "screenshot: FAILED to capture"
