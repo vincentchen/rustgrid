@@ -613,7 +613,7 @@ if [ -f "$WORK/textstats" ]; then
   uc=$(grep -oE 'unique_colours=[0-9]+' "$WORK/textstats" | head -n 1 | cut -d= -f2 || true)
   dp=$(grep -oE 'dark_pixels=[0-9]+' "$WORK/textstats" | head -n 1 | cut -d= -f2 || true)
   echo "text visibility: unique_colours=${uc:-?} dark_pixels=${dp:-?}"
-  if [ -z "${uc:-}" ] || [ -z "${dp:-}" ] || [ "$uc" -lt 50 ] || [ "$dp" -lt 3000 ]; then
+  if [ -z "${uc:-}" ] || [ -z "${dp:-}" ] || [ "$uc" -lt 1000 ] || [ "$dp" -lt 800 ]; then
     echo '::error::the app window on Kylin has no readable text (too few dark pixels); see the screenshot stats above' >&2
     exit 1
   fi

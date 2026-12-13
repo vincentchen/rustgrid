@@ -286,10 +286,7 @@ impl PlatformTextSystem for CosmicTextSystem {
         _font_id: FontId,
         _font_size: Pixels,
     ) -> TextRenderingMode {
-        // RUSTGRID_PATCH: grayscale AA instead of subpixel. On Mesa 20 llvmpipe (Kylin
-        // V10 SP1, GLES context) subpixel glyphs drawn from the colour atlas come out
-        // nearly transparent; the monochrome R8 atlas path renders correctly.
-        TextRenderingMode::Grayscale
+        TextRenderingMode::Subpixel
     }
 }
 

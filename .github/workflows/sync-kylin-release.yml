@@ -1,9 +1,10 @@
 # Keep this fork current with the upstream release tags and publish a Kylin V10 SP1 (x86_64)
 # single-file archive for every new version tag.
 #
-# The archive is built on Ubuntu 20.04, the distribution Kylin V10 SP1 is based on. Its glibc 2.31
-# is the ABI baseline of Kylin V10 SP1 x86_64, so a binary built there runs on both V10 SP1 and
-# newer Kylin releases (a newer glibc can run older binaries, never the reverse).
+# The archive is built inside a Kylin desktop V10 SP1 (x86_64) container
+# (ghcr.io/distrotwin/kylin:v10sp1-devel, bootstrapped from Kylin's public apt archive), so
+# the binary links against the target system's own glibc 2.31 and libraries. The same
+# userland family is used to verify the archive before anything is published.
 #
 # The schedule is 08:00 Asia/Shanghai. GitHub cron is always UTC, hence 00:00.
 #
@@ -263,10 +264,10 @@ jobs:
           restore-keys: |
             kylin-x64-cargo-
 
-      # The job runs on the host runner, but compilation happens inside the Ubuntu 20.04
-      # container: building on ubuntu-22.04 or newer would raise the binary's glibc requirement
-      # above the 2.31 Kylin V10 SP1 provides.
-      - name: Build and archive in Ubuntu 20.04
+      # Compilation happens inside a Kylin desktop V10 SP1 (x86_64) container, the same
+      # userland the release targets: the binary links against that system's glibc 2.31 and
+      # libraries directly, instead of relying on an Ubuntu 20.04 approximation of them.
+      - name: Build and archive in Kylin V10 SP1
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
@@ -277,16 +278,10 @@ jobs:
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
 
-          # Focal is past its standard support window; fall back to the archive mirror if the
-          # primary package archive has already been retired.
-          apt-get update || {
-            sed -i \
-              -e 's|http://archive.ubuntu.com|http://old-releases.ubuntu.com|g' \
-              -e 's|http://security.ubuntu.com|http://old-releases.ubuntu.com|g' \
-              /etc/apt/sources.list
-            apt-get update
-          }
-          apt-get install -y --no-install-recommends \
+          # The Kylin archive can stall on a single connection; short timeouts with retries
+          # keep apt moving on fresh connections.
+          apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false update
+          apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false install -y --no-install-recommends \
             build-essential pkg-config curl ca-certificates git xz-utils \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev \
@@ -331,7 +326,7 @@ jobs:
             -v "$HOME/.cargo/git:/root/.cargo/git" \
             -v "$RUNNER_TEMP/build-kylin.sh:/build-kylin.sh:ro" \
             -e VERSION="$VERSION" \
-            ubuntu:20.04 bash /build-kylin.sh
+            ghcr.io/distrotwin/kylin:v10sp1-devel bash /build-kylin.sh
           ls -lh dist
 
       - name: Upload archive
@@ -406,7 +401,7 @@ jobs:
 
           ### 构建说明
 
-          - 构建环境：Ubuntu 20.04（glibc 2.31，与麒麟 V10 SP1 x86_64 的 ABI 基线一致）
+          - 构建环境：麒麟桌面 V10 SP1 x86_64 容器内直接构建（glibc 2.31，与目标系统一致）
           - 压缩包内只有 \`RustGrid\`，不包含安装脚本或依赖包
           - 校验文件：\`SHA256SUMS-kylin\`
 

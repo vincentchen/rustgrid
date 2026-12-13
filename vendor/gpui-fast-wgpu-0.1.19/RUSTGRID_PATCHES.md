@@ -41,22 +41,16 @@ families are untouched: their fallback is the text system's stack, which knows t
 being asked for.
 
 ## Prefer Rgba8Unorm atlas textures on the GL backend
+
 `src/wgpu_context.rs`, in `select_color_texture_format`: the GL→Rgba8Unorm preference
 existed only for wasm. On native GL the Bgra8Unorm atlas format was picked whenever the
-adapter allowed it. On Kylin V10 SP1's Mesa 20.0.8 llvmpipe (GLES 3.1 context), textures
-in that format sample back as transparent: the window, borders and untextured shapes
-render, but text glyphs and icons — everything drawn from the color atlas — are
-invisible (verified by window screenshot on Kylin V10 SP1: 221 dark pixels in the whole
-window, versus a normally rendered UI). Preferring Rgba8Unorm on GL as well takes the
-swizzled upload path in `wgpu_atlas` and renders correctly there. Vulkan is unaffected.
+adapter allowed it. wgpu-hal maps Bgra8Unorm to internal format RGBA8 with external
+format BGRA (`src/gles/conv.rs`), and Mesa 20.0.8 llvmpipe (GLES 3.1 context) rejects
+that combination in `glTexSubImage2D` with GL_INVALID_OPERATION — verified with an
+isolated GLES probe on Kylin V10 SP1: R8 and RGBA uploads (client data or PBO) round-trip
+correctly, BGRA fails and the texture stays zeroed. The window, borders and untextured
+shapes render, but text glyphs and icons — everything drawn from the color atlas — are
+invisible (window screenshot: 221 dark pixels in the whole window). Preferring
+Rgba8Unorm on GL as well takes the swizzled upload path in `wgpu_atlas` and renders
+correctly there. Vulkan is unaffected.
 
-## Render text with grayscale AA, not subpixel
-
-`src/cosmic_text_system.rs`, in `recommended_rendering_mode`: this answered `Subpixel`
-unconditionally, so glyphs were rasterized as subpixel masks into the colour atlas.
-On Kylin V10 SP1's Mesa 20.0.8 llvmpipe (GLES context) those glyphs draw at a few
-percent opacity — shapes and even colour-atlas icons render, text is effectively
-invisible in a window screenshot. Grayscale rendering takes the monochrome R8 atlas
-path instead and draws correctly there. The cost is conventional grayscale
-antialiasing everywhere this text system is used, Vulkan included: slightly softer
-text, but legible. Revisit if the pinned Mesa's subpixel glyph path is fixed.
