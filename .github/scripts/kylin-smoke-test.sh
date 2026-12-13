@@ -31,8 +31,16 @@ step "Unpack a Kylin $SUITE amd64 userland from $MIRROR"
 sudo rm -rf "$ROOT"
 # debootstrap ships no script for Kylin's suite name; V10 SP1 is the focal base.
 sudo cp -f /usr/share/debootstrap/scripts/focal /usr/share/debootstrap/scripts/$SUITE
-sudo debootstrap --arch=amd64 --variant=minbase --no-check-gpg \
-  "$SUITE" "$ROOT" "$MIRROR"
+if ! sudo debootstrap --arch=amd64 --variant=minbase --no-check-gpg \
+     "$SUITE" "$ROOT" "$MIRROR"; then
+  echo '::error::debootstrap could not finish; diagnostics follow'
+  sudo findmnt -T "$ROOT" || true
+  sudo chroot "$ROOT" /bin/true; echo "chroot /bin/true exit: $?"
+  sudo file "$ROOT/bin/true" "$ROOT/bin/sh" "$ROOT/lib64/ld-linux-x86-64.so.2" || true
+  sudo ls -l "$ROOT/bin/true" "$ROOT/bin/sh" || true
+  sudo cat "$ROOT/debootstrap/debootstrap.log" || true
+  exit 1
+fi
 
 cat <<EOF | sudo tee "$ROOT/etc/apt/sources.list" >/dev/null
 deb $MIRROR $SUITE main restricted universe multiverse
