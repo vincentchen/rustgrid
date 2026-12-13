@@ -262,9 +262,10 @@ echo "$?" > /out/rc
 grep -E "GPU adapter|Selected GPU|panicked|No GPU|ERROR" /tmp/app.log || true
 tail -c 4000 /tmp/app.log
 cp /tmp/app.log /out/app.log
-[ -f /tmp/app-diag.log ] && cp /tmp/app-diag.log /out/app-diag.log
-[ -f /tmp/app-diag.log ] && cat /tmp/app-diag.log
-'
+[ -f /tmp/app-diag.log ] && cp /tmp/app-diag.log /out/app-diag.log || true
+[ -f /tmp/app-diag.log ] && cat /tmp/app-diag.log || true
+exit 0
+' || true
 
 if [ -f "$WORK/missing-libs" ]; then
   echo '::error::RustGrid needs shared libraries this Kylin userland does not provide' >&2
