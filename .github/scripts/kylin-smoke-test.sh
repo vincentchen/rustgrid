@@ -32,10 +32,11 @@ sudo rm -rf "$ROOT"
 # debootstrap ships no script for Kylin's suite name; V10 SP1 is the focal base.
 sudo cp -f /usr/share/debootstrap/scripts/focal /usr/share/debootstrap/scripts/$SUITE
 if ! sudo debootstrap --arch=amd64 --variant=minbase --no-check-gpg \
+     --components=main,restricted,universe,multiverse \
      "$SUITE" "$ROOT" "$MIRROR"; then
   echo '::error::debootstrap could not finish; diagnostics follow'
   sudo findmnt -T "$ROOT" || true
-  sudo chroot "$ROOT" /bin/true; echo "chroot /bin/true exit: $?"
+  sudo chroot "$ROOT" /bin/true || echo "chroot /bin/true exit: $?"
   sudo file "$ROOT/bin/true" "$ROOT/bin/sh" "$ROOT/lib64/ld-linux-x86-64.so.2" || true
   sudo ls -l "$ROOT/bin/true" "$ROOT/bin/sh" || true
   sudo cat "$ROOT/debootstrap/debootstrap.log" || true
