@@ -20,7 +20,7 @@ members = [
     "tools/rgbench",
 ]
 # Patched third-party crates (see `[patch.crates-io]`), not workspace members.
-exclude = ["vendor/sqlx-mysql", "vendor/libsqlite3-sys", "vendor/mongodb", "vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-linux-0.1.19"]
+exclude = ["vendor/sqlx-mysql", "vendor/libsqlite3-sys", "vendor/mongodb", "vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-linux-0.1.19", "vendor/gpui-fast-wgpu", "vendor/gpui-fast-wgpu-0.1.19"]
 
 [workspace.package]
 version = "0.1.23"
@@ -204,6 +204,10 @@ wgpu-hal = { path = "vendor/wgpu-hal" }
 # has a GPU to present it, so a machine running llvmpipe still gets a window it can paint. See
 # `vendor/gpui-fast-linux/RUSTGRID_PATCHES.md`.
 gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
+# gpui-fast-wgpu that leaves the indirect-draw validation flag off; the llvmpipe of Mesa 20 segfaults
+# compiling the internal compute pipelines it creates at device creation. See
+# `vendor/gpui-fast-wgpu/RUSTGRID_PATCHES.md`.
+gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
 
 [profile.dev]
 # Debug artifacts used to dwarf the sources: `target/debug` passed 40 GB, almost all of it DWARF

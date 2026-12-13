@@ -1,0 +1,29 @@
+# gpui-fast-wgpu patches
+
+`vendor/gpui-fast-wgpu` (0.1.22, for this fork's main) and `vendor/gpui-fast-wgpu-0.1.19` (for
+upstream tags up to v0.1.23) are the crates.io `gpui-fast-wgpu` releases with the change below.
+The sync workflow picks the copy whose version matches the tag's `Cargo.lock` and fails rather
+than guess if a future tag pins a version that has not been vendored yet.
+
+## Do not enable wgpu's indirect-draw validation
+
+`src/wgpu_context.rs`, in `WgpuContext::instance`: the instance was created with
+`wgpu::InstanceFlags::default()`. In release builds that default is exactly
+`VALIDATION_INDIRECT_CALL`, which makes wgpu-core compile two internal compute pipelines (to
+validate indirect draw/dispatch arguments on the GPU) as part of device creation.
+
+On Kylin V10 SP1's Mesa 20.0.8, llvmpipe segfaults while compiling those ES 3.1 compute
+shaders (crash in `libEGL_mesa` dispatch, verified under gdb on Kylin V10 SP1):
+
+```
+ INFO gpui_wgpu::wgpu_context: Testing adapter: llvmpipe (LLVM 11.0.0, 128 bits) (Gl)...
+DEBUG wgpu_hal::gles::device: Naga generated shader: #version 310 es ...
+Segmentation fault (in libEGL_mesa)
+```
+
+That happens before any window appears, so a machine whose only adapter is llvmpipe cannot
+start the app at all. The validation pipelines are a debugging aid — they check indirect
+buffers before a draw, they do not change what is drawn — so the instance now asks for no
+flags. Drop this patch (i.e. go back to `default()`) once the pinned wgpu no longer turns
+indirect validation on by default in release builds, or once the target Mesa compiles these
+shaders without crashing.

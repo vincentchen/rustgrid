@@ -136,11 +136,12 @@ jobs:
           repository: ${{ env.UPSTREAM_REPOSITORY }}
           ref: ${{ needs.prepare.outputs.tag }}
 
-      # The Kylin archive carries two renderer fixes that upstream does not have yet (see
-      # vendor/wgpu-hal/RUSTGRID_PATCHES.md and vendor/gpui-fast-linux*/RUSTGRID_PATCHES.md in
-      # this repository): without them the app cannot open a window on Kylin V10 SP1 machines
-      # that have no usable Vulkan driver. They live on the fork's main branch, so they are
-      # overlaid onto the upstream tree here instead of being merged into it.
+      # The Kylin archive carries three renderer fixes that upstream does not have yet (see
+      # vendor/wgpu-hal/RUSTGRID_PATCHES.md, vendor/gpui-fast-linux*/RUSTGRID_PATCHES.md and
+      # vendor/gpui-fast-wgpu*/RUSTGRID_PATCHES.md in this repository): without them the app cannot
+      # open a window on Kylin V10 SP1 machines that have no usable Vulkan driver. They live on
+      # the fork's main branch, so they are overlaid onto the upstream tree here instead of being
+      # merged into it.
       - name: Check out the fork patches
         uses: actions/checkout@v4
         with:
@@ -182,7 +183,17 @@ jobs:
               sys.exit(f"::error::Cargo.lock pins gpui-fast-linux {linux_lock}, no matching "
                        f"vendored copy; vendor it (with the opaque-visual patch) first")
 
-          for dest, src in (("vendor/wgpu-hal", hal_dir), ("vendor/gpui-fast-linux", linux_dir)):
+          # gpui-fast-wgpu: same version split as gpui-fast-linux.
+          wgpu_lock = locked_version("gpui-fast-wgpu")
+          wgpu_dir = overlay / "gpui-fast-wgpu"
+          if wgpu_lock == "0.1.19":
+              wgpu_dir = overlay / "gpui-fast-wgpu-0.1.19"
+          if wgpu_lock is None or not wgpu_dir.is_dir() or crate_version(wgpu_dir) != wgpu_lock:
+              sys.exit(f"::error::Cargo.lock pins gpui-fast-wgpu {wgpu_lock}, no matching "
+                       f"vendored copy; vendor it (with the instance-flags patch) first")
+
+          for dest, src in (("vendor/wgpu-hal", hal_dir), ("vendor/gpui-fast-linux", linux_dir),
+                            ("vendor/gpui-fast-wgpu", wgpu_dir)):
               shutil.rmtree(dest, ignore_errors=True)
               shutil.copytree(src, dest)
               print(f"overlaid {dest} (from {src})")
@@ -194,7 +205,7 @@ jobs:
               text = re.sub(
                   r'exclude = \[([^\]]*)\]',
                   lambda m: 'exclude = [' + (m.group(1).rstrip().rstrip(",") + ", " if m.group(1).strip() else "")
-                             + '"vendor/wgpu-hal", "vendor/gpui-fast-linux"]',
+                             + '"vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-wgpu"]',
                   text, count=1)
           anchor = 'mongodb = { path = "vendor/mongodb" }'
           if anchor not in text:
@@ -206,13 +217,16 @@ jobs:
           wgpu-hal = { path = "vendor/wgpu-hal" }
           # gpui-fast-linux that only asks for an ARGB X11 visual when the compositor has a GPU to
           # present it. See `vendor/gpui-fast-linux*/RUSTGRID_PATCHES.md` in the fork.
-          gpui-fast-linux = { path = "vendor/gpui-fast-linux" }''', 1)
+          gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
+          # gpui-fast-wgpu that leaves the indirect-draw validation flag off, whose internal
+          # compute pipelines crash Mesa 20'\''s llvmpipe at device creation.
+          gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }''', 1)
           cargo_toml.write_text(text)
 
           # Path patches carry no registry source/checksum in the lock file.
           lock_path = Path("Cargo.lock")
           lock_text = lock_path.read_text()
-          for name in ("wgpu-hal", "gpui-fast-linux"):
+          for name in ("wgpu-hal", "gpui-fast-linux", "gpui-fast-wgpu"):
               pattern = re.compile(
                   rf'(name = "{re.escape(name)}"\nversion = "[^"]+"\n)'
                   rf'(?:source = "[^"]*"\n)?(?:checksum = "[^"]*"\n)?')
@@ -220,9 +234,10 @@ jobs:
           lock_path.write_text(lock_text)
           print("Cargo.toml/Cargo.lock point at the vendored crates")
           PY
-          grep -rn "RUSTGRID_PATCH" vendor/wgpu-hal/src/gles/egl.rs vendor/gpui-fast-linux/src/linux/x11/window.rs | head
+          grep -rn "RUSTGRID_PATCH" vendor/wgpu-hal/src/gles/egl.rs vendor/gpui-fast-linux/src/linux/x11/window.rs vendor/gpui-fast-wgpu/src/wgpu_context.rs | head
           grep -n 'wgpu-hal = { path' Cargo.toml
           grep -n 'gpui-fast-linux = { path' Cargo.toml
+          grep -n 'gpui-fast-wgpu = { path' Cargo.toml
           rm -rf .fork-overlay
 
       - name: Cache Cargo downloads
