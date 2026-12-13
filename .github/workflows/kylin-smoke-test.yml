@@ -1,0 +1,44 @@
+name: Kylin smoke test
+
+# Diagnostic: take the newest published Kylin archive and check that it starts
+# inside a Kylin V10 SP1 (10.1) amd64 userland. The daily sync workflow runs the
+# same script before it publishes anything.
+on:
+  workflow_dispatch:
+    inputs:
+      archive:
+        description: Asset name on the newest release (blank = newest .tar.gz)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Start the release on Kylin V10 SP1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@v4
+
+      - name: Download the newest Kylin archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ inputs.archive }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          name="${ASSET:-$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+            --json assets -q '.assets[].name | select(endswith(".tar.gz"))' | head -n 1)}"
+          echo "downloading $name from $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir dist
+          mkdir -p unpacked
+          tar -xzf "dist/$name" -C unpacked
+          ls -l unpacked
+
+      - name: Start the binary inside Kylin V10 SP1
+        run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
