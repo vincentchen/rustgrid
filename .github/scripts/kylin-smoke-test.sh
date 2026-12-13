@@ -262,7 +262,7 @@ if [ "${DIAG}" = 1 ]; then
     ls /tmp/fontstash 2>/dev/null | head -n 20 || true
     fc-list :lang=zh family 2>/dev/null | sort -u | head -n 20 || true
   fi
-  RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
+  MESA_DEBUG=1 LIBGL_DEBUG=verbose RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
   shot_pid=$!
   sleep 20
   xwininfo -root -children 2>/dev/null | head -n 40 || true
