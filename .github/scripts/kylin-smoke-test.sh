@@ -242,6 +242,28 @@ EOF
 fi
 
 if [ "${DIAG}" = 1 ]; then
+  # Is any text actually drawn? Staying alive for 120 s does not prove the renderer
+  # painted glyphs, so screenshot the Xvfb root while the app runs: a blank window
+  # has a handful of unique colours, a rendered UI has thousands.
+  $APT install -y -qq --no-install-recommends imagemagick fontconfig >/dev/null 2>&1 || true
+  echo "font families covering Chinese (fontconfig):"
+  fc-list :lang=zh family 2>/dev/null | sort -u | head -n 20 || true
+  RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
+  shot_pid=$!
+  sleep 20
+  if command -v import >/dev/null; then
+    import -window root /out/screen.png 2>/tmp/import.err || cat /tmp/import.err
+  fi
+  kill "$shot_pid" 2>/dev/null || true
+  sleep 2
+  kill -9 "$shot_pid" 2>/dev/null || true
+  if [ -f /out/screen.png ]; then
+    identify -format "screenshot: %w%x%h, %k unique colours, mean=%[fx:mean], stddev=%[fx:standard_deviation]\n" /out/screen.png || true
+    cp /tmp/app-shot.log /out/app-shot.log || true
+    tail -c 2000 /tmp/app-shot.log || true
+  else
+    echo "screenshot: FAILED to capture"
+  fi
   # Ask wgpu why the GL adapter has no surface formats: core reports
   # create_surface failures at debug, hal reports the EGL tier it settled on.
   RUN_SECONDS=10 RUST_LOG="info,wgpu_core=debug,wgpu_hal=debug" timeout 10 /opt/rustgrid/RustGrid >/tmp/app-diag.log 2>&1
