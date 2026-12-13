@@ -224,9 +224,35 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  verify:
+    name: Verify on Kylin V10 SP1
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true'
+    # A Kylin userland built from the official archive plus a headless X server:
+    # the app must reach a renderer and stay up, or the release is not published.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@v4
+
+      - name: Download archive
+        uses: actions/download-artifact@v4
+        with:
+          name: kylin-x64-archive
+          path: dist
+
+      - name: Start the packaged binary inside Kylin V10 SP1
+        run: |
+          set -euo pipefail
+          mkdir -p unpacked
+          tar -xzf dist/RustGrid-*.tar.gz -C unpacked
+          ls -l unpacked
+          bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
+
   release:
     name: Publish release
-    needs: [prepare, build]
+    needs: [prepare, build, verify]
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
