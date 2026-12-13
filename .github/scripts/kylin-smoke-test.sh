@@ -170,6 +170,21 @@ int main(void) {
             printf("probe: eglSwapBuffers=%d err=0x%x\n", eglSwapBuffers(d, ok), eglGetError());
         }
     }
+
+    /* The patched wgpu-hal cannot pass a Display* it does not own, and Mesa 20 segfaults in
+       eglGetPlatformDisplay(X11, NULL). Check that the default display path works instead. */
+    EGLDisplay d2 = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    printf("probe: eglGetDisplay(NULL)=%p err=0x%x\n", (void *)d2, eglGetError());
+    if (d2 != EGL_NO_DISPLAY && eglInitialize(d2, &maj, &min)) {
+        EGLConfig cfg2[512];
+        EGLint n2 = 0;
+        eglChooseConfig(d2, wgpu_attrs, cfg2, 512, &n2);
+        printf("probe: default-display wgpu configs=%d err=0x%x\n", n2, eglGetError());
+        if (n2 > 0) {
+            Window w2 = make_window(x, vis[0].visual, vis[0].depth);
+            surf(d2, cfg2[0], w2, "default display, by value", 0);
+        }
+    }
     return 0;
 }
 EOF
