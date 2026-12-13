@@ -47,12 +47,18 @@ which does have compute shaders. The patched order is desktop GL 4.3, then GLES 
 desktop GL 3.3 as a last resort for drivers with no GLES context at all. On drivers with a
 modern desktop GL nothing changes.
 
-## Pass an XCB window id to EGL by value
+## Pass an XCB window id to EGL by value, and stay off the platform-surface entry point
 
-`src/gles/egl.rs`, in `Surface::configure`: an `Xcb` window was handed to `eglCreateWindowSurface`
-as a pointer to its id. EGL's native window type for a window is the id itself, and Mesa's X11
-platform reads the value as the XID, so it rejected the pointer with `EGL_BAD_NATIVE_WINDOW`. With
-both hunks the GL backend creates a surface on Mesa 20; without either, a Vulkan-less Kylin
-machine still cannot open a window. Windows resolved through the surfaceless platform keep the old
-pointer form, which is moot because that platform cannot present.
+`src/gles/egl.rs`, in `Surface::configure`: an `Xcb` window was handed to
+`eglCreateWindowSurface` as a pointer to its id. EGL's native window type for a window is the
+id itself, and Mesa's X11 platform reads the value as the XID, so it rejected the pointer
+with `EGL_BAD_NATIVE_WINDOW`.
+
+The fallback arm in `Instance::init` also reports `WindowKind::Unknown` rather than `X11`.
+Reporting `X11` routes surface creation through `eglCreatePlatformWindowSurface`, and Mesa
+20.0.8 segfaults in that entry point when the display came from `eglGetDisplay` instead of
+`eglGetPlatformDisplay` (verified on Kylin V10 SP1; the classic `eglCreateWindowSurface` on
+the same display and window works). With both changes the GL backend creates a surface on
+Mesa 20; without either, a Vulkan-less Kylin machine still cannot open a window. A surfaceless
+display cannot present in the first place, so passing the id by value there changes nothing.
 

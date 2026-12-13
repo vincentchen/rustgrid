@@ -869,6 +869,12 @@ impl crate::Instance for Instance {
             // eglGetPlatformDisplay(EGL_PLATFORM_X11_KHR, NULL, ...) is not an option - Mesa 20
             // dereferences the null Display* and segfaults, while eglGetDisplay(NULL) opens
             // the display named by $DISPLAY.
+            //
+            // The kind stays Unknown on purpose: reporting X11 here would route surface
+            // creation through eglCreatePlatformWindowSurface, and Mesa 20 segfaults in that
+            // entry point when the display came from eglGetDisplay rather than
+            // eglGetPlatformDisplay. Unknown keeps the classic eglCreateWindowSurface path,
+            // which is the one this display was built for.
             (Some(Rdh::Xcb(_)), Some(egl)) if client_ext_str.contains("EGL_EXT_platform_x11") => {
                 log::debug!("Using default display for an XCB display handle");
                 let display = unsafe { egl.get_display(khronos_egl::DEFAULT_DISPLAY) }
@@ -877,7 +883,7 @@ impl crate::Instance for Instance {
                             "failed to get default display for an XCB display handle".into(),
                         )
                     })?;
-                (display, WindowKind::X11)
+                (display, WindowKind::Unknown)
             }
             x if client_ext_str.contains("EGL_MESA_platform_surfaceless") => {
                 log::debug!(
@@ -1278,7 +1284,7 @@ impl crate::Surface for Surface {
             }
             None => {
                 let mut wl_window = None;
-                let (mut temp_xlib_handle, mut temp_xcb_handle);
+                let mut temp_xlib_handle;
                 let native_window_ptr = match (self.wsi.kind, self.raw_window_handle) {
                     (WindowKind::Unknown | WindowKind::X11, Rwh::Xlib(handle)) => {
                         temp_xlib_handle = handle.window;
@@ -1288,13 +1294,12 @@ impl crate::Surface for Surface {
                     // RUSTGRID_PATCH: EGL's native window type is the window id itself, not a
                     // pointer to it. Mesa's X11 platform reads the value as the XID and rejects
                     // the address of the local with EGL_BAD_NATIVE_WINDOW, which left the GL
-                    // backend without a surface on Kylin's Mesa 20.
-                    (WindowKind::X11, Rwh::Xcb(handle)) => {
+                    // backend without a surface on Kylin's Mesa 20. This arm now covers both
+                    // the genuine XCB platform display and the Unknown kind used for the
+                    // eglGetDisplay fallback in Instance::init (a surfaceless display cannot
+                    // present either way, so passing the id by value changes nothing there).
+                    (WindowKind::Unknown | WindowKind::X11, Rwh::Xcb(handle)) => {
                         handle.window.get() as usize as *mut ffi::c_void
-                    }
-                    (WindowKind::Unknown, Rwh::Xcb(handle)) => {
-                        temp_xcb_handle = handle.window;
-                        ptr::from_mut(&mut temp_xcb_handle).cast::<ffi::c_void>()
                     }
                     (WindowKind::AngleX11, Rwh::Xcb(handle)) => {
                         handle.window.get() as *mut ffi::c_void
