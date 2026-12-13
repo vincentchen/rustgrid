@@ -6,6 +6,11 @@ name: Kylin smoke test
 on:
   workflow_dispatch:
     inputs:
+      run_id:
+        description: Build run to take the archive from (blank = newest release)
+        required: false
+        default: ''
+        type: string
       archive:
         description: Asset name on the newest release (blank = newest .tar.gz)
         required: false
@@ -14,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   smoke:
@@ -24,20 +30,25 @@ jobs:
       - name: Check out the fork
         uses: actions/checkout@v4
 
-      - name: Download the newest Kylin archive
+      - name: Download the Kylin archive
         env:
           GH_TOKEN: ${{ github.token }}
           ASSET: ${{ inputs.archive }}
+          RUN_ID: ${{ inputs.run_id }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
-          name="${ASSET:-$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
-            --json assets -q '.assets[].name | select(endswith(".tar.gz"))' | head -n 1)}"
-          echo "downloading $name from $tag"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir dist
-          mkdir -p unpacked
-          tar -xzf "dist/$name" -C unpacked
+          mkdir -p dist unpacked
+          if [ -n "$RUN_ID" ]; then
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name kylin-x64-archive --dir dist
+          else
+            tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+            name="${ASSET:-$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+              --json assets -q '.assets[].name | select(endswith(".tar.gz"))' | head -n 1)}"
+            echo "downloading $name from $tag"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir dist
+          fi
+          tar -xzf dist/*.tar.gz -C unpacked
           ls -l unpacked
 
       - name: Start the binary inside Kylin V10 SP1
