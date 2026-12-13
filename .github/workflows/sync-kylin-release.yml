@@ -140,9 +140,11 @@ jobs:
       # The Kylin archive carries renderer and font fixes that upstream does not have yet (see
       # vendor/wgpu-hal/RUSTGRID_PATCHES.md, vendor/gpui-fast-linux*/RUSTGRID_PATCHES.md,
       # vendor/gpui-fast-wgpu*/RUSTGRID_PATCHES.md and vendor/gpui-fast*/RUSTGRID_PATCHES.md in
-      # this repository): without them the app cannot open a window, or shows no text, on Kylin
-      # V10 SP1 machines that have no usable Vulkan driver. They live on the fork's main branch,
-      # so they are overlaid onto the upstream tree here instead of being merged into it.
+      # this repository), plus app-level fixes shipped as .github/patches/*.patch (auto result
+      # limit, allocator memory return): without them the app cannot open a window, or shows no
+      # text, on Kylin V10 SP1 machines that have no usable Vulkan driver, and an unbounded
+      # query can exhaust memory. They live on the fork's main branch, so they are overlaid
+      # onto the upstream tree here instead of being merged into it.
       - name: Check out the fork patches
         uses: actions/checkout@v4
         with:
@@ -248,6 +250,12 @@ jobs:
           print("Cargo.toml/Cargo.lock point at the vendored crates")
           PY
           grep -rn "RUSTGRID_PATCH" vendor/wgpu-hal/src/gles/egl.rs vendor/gpui-fast-linux/src/linux/x11/window.rs vendor/gpui-fast-wgpu/src/wgpu_context.rs vendor/gpui-fast-wgpu/src/cosmic_text_system.rs vendor/gpui-fast/src/text_system.rs | head
+          # App-level Kylin fixes that upstream does not have yet (result-row auto-limit,
+          # allocator memory return). They are patches against the upstream tree, applied
+          # here so the release build carries them without forking the app source.
+          git apply --whitespace=nowarn .fork-overlay/.github/patches/app-result-limit.patch
+          grep -n "apply_result_limit" crates/rustgrid-app/src/app/query.rs | head -3
+          grep -n "query_result_limit" crates/rustgrid-config/src/lib.rs | head -3
           grep -n 'wgpu-hal = { path' Cargo.toml
           grep -n 'gpui-fast-linux = { path' Cargo.toml
           grep -n 'gpui-fast-wgpu = { path' Cargo.toml

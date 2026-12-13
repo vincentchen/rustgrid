@@ -23,6 +23,108 @@ struct GroupQueryOutcome {
     result: Result<Vec<rustgrid_core::QueryResult>, String>,
 }
 
+/// Append the configured per-statement result limit to a query that has none of its
+/// own, so a bare `SELECT` cannot materialize an unbounded result set in the grid.
+/// `0` disables the auto-limit. Statements whose shape this cannot safely extend
+/// (locking clauses, SQL Server unions) are returned unchanged.
+fn apply_result_limit(
+    statement: &str,
+    dialect: rustgrid_core::DriverDialect,
+    limit: u64,
+) -> String {
+    if limit == 0 {
+        return statement.to_string();
+    }
+    let mysql = dialect == rustgrid_core::DriverDialect::Mysql;
+    let toks = sql_lex::tokens(statement, mysql);
+    // (uppercase keyword, paren depth at its start, byte range)
+    let mut keywords: Vec<(String, i32, std::ops::Range<usize>)> = Vec::new();
+    let mut depth: i32 = 0;
+    let mut cursor = 0usize;
+    for (range, kind) in &toks {
+        for ch in statement[cursor..range.start].chars() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+        }
+        cursor = range.end;
+        if *kind == sql_lex::TokenKind::Keyword {
+            keywords.push((
+                statement[range.clone()].to_ascii_uppercase(),
+                depth,
+                range.clone(),
+            ));
+        }
+    }
+    let top: Vec<&(String, i32, std::ops::Range<usize>)> =
+        keywords.iter().filter(|k| k.1 == 0).collect();
+    let first = top.first().map(|k| k.0.as_str()).unwrap_or("");
+    let is_query = match first {
+        "SELECT" => true,
+        "WITH" => {
+            top.iter().any(|k| k.0 == "SELECT")
+                && !top
+                    .iter()
+                    .any(|k| matches!(k.0.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE"))
+        }
+        _ => false,
+    };
+    if !is_query {
+        return statement.to_string();
+    }
+    let has_limit = top
+        .iter()
+        .any(|k| matches!(k.0.as_str(), "LIMIT" | "FETCH" | "ROWNUM" | "TOP"));
+    if has_limit {
+        return statement.to_string();
+    }
+    // SELECT ... FOR UPDATE/SHARE: a LIMIT clause would have to precede the locking
+    // clause, so leave such statements alone.
+    let locking = top
+        .windows(2)
+        .any(|w| w[0].0 == "FOR" && matches!(w[1].0.as_str(), "UPDATE" | "SHARE" | "NO"));
+    if locking {
+        return statement.to_string();
+    }
+    let base = statement.trim().trim_end_matches(';').trim_end();
+    match dialect {
+        rustgrid_core::DriverDialect::SqlServer => {
+            if top.iter().any(|k| k.0 == "UNION") {
+                return statement.to_string();
+            }
+            let Some(select) = top.iter().find(|k| k.0 == "SELECT") else {
+                return statement.to_string();
+            };
+            let mut insert_at = select.2.end;
+            for k in top.iter() {
+                if k.2.start < insert_at {
+                    continue;
+                }
+                if matches!(k.0.as_str(), "DISTINCT" | "ALL") {
+                    insert_at = k.2.end;
+                }
+                break;
+            }
+            let insert_at = insert_at.min(base.len());
+            let (head, tail) = base.split_at(insert_at);
+            format!("{head} TOP ({limit}){tail}")
+        }
+        rustgrid_core::DriverDialect::Oracle => format!("{base} FETCH FIRST {limit} ROWS ONLY"),
+        _ => format!("{base} LIMIT {limit}"),
+    }
+}
+
+/// Hand freed heap pages back to the OS after a large result set is dropped; without
+/// this the process RSS stays near the peak of the largest query for the whole session.
+fn trim_allocator() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 impl AppView {
     pub(super) fn default_query_connection(&self, cx: &Context<'_, Self>) -> Option<usize> {
         // A database picked in the connection tree wins, even before its connection is connected.
@@ -333,6 +435,7 @@ impl AppView {
                 self.grids.remove(position);
             }
         }
+        trim_allocator();
         match self.active_query {
             Some(active) if active == index => {
                 self.active_query = if self.queries.is_empty() {
@@ -923,6 +1026,11 @@ impl AppView {
         } else {
             0
         };
+        let result_limit = self.query_result_limit;
+        let statements: Vec<String> = statements
+            .into_iter()
+            .map(|statement| apply_result_limit(&statement, dialect, result_limit))
+            .collect();
         let executable = statements.join(";\n");
         let stop_on_error = self.stop_on_error;
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1214,6 +1322,7 @@ impl AppView {
         let jobs = self.group_query_jobs(&targets);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let max_statements = self.max_statements_per_run as usize;
+        let result_limit = self.query_result_limit;
         let stop_on_error = self.stop_on_error;
         let runtime = self.runtime.clone();
 
@@ -1418,6 +1527,10 @@ impl AppView {
                 } else {
                     0
                 };
+                let statements: Vec<String> = statements
+                    .into_iter()
+                    .map(|statement| apply_result_limit(&statement, dialect, result_limit))
+                    .collect();
 
                 let target_started = std::time::Instant::now();
                 let opened = {
@@ -1843,6 +1956,7 @@ impl AppView {
             tab.result_error = error;
         }
         self.active_grid = None;
+        trim_allocator();
         cx.notify();
     }
 
@@ -1973,6 +2087,7 @@ impl AppView {
                 self.grids.remove(position);
             }
         }
+        trim_allocator();
 
         match result {
             Ok(plans) => {

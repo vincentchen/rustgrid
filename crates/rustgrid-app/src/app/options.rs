@@ -466,6 +466,7 @@ impl AppView {
         self.options_data_dir_moving = false;
         self.options_data_dir_close = false;
         self.set_options_max_statements(self.max_statements_per_run.to_string(), cx);
+        self.set_options_query_result_limit(self.query_result_limit.to_string(), cx);
         self.recording_shortcut = None;
         self.ensure_shortcut_search(cx);
         self.ensure_language_combo(cx);
@@ -1063,6 +1064,9 @@ impl AppView {
         // An empty or invalid entry keeps the current limit.
         if let Ok(limit) = self.options_max_statements.trim().parse::<u32>() {
             self.max_statements_per_run = limit;
+        }
+        if let Ok(limit) = self.options_query_result_limit.trim().parse::<u64>() {
+            self.query_result_limit = limit;
         }
         self.recording_shortcut = None;
         // Re-bind every command: the previously bound keystrokes are shadowed by a `NoAction`
@@ -1975,6 +1979,22 @@ impl AppView {
                     .bg(rgba(theme.primary << 8 | 0x1f))
             },
         );
+        let max_result_rows_row = setting_row(
+            OPTIONS_MAX_RESULT_ROWS,
+            theme,
+            t!("options.general.max_result_rows").to_string(),
+            Some(t!("options.general.max_result_rows_hint").to_string()),
+            div()
+                .w(px(80.0))
+                .flex_none()
+                .children(self.options_query_result_limit_input.clone())
+                .into_any_element(),
+            true,
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            self.copy_label_menu(t!("options.general.max_result_rows").to_string(), cx),
+        );
 
         div()
             .flex()
@@ -2132,7 +2152,10 @@ impl AppView {
                 t!("options.general.execution").to_string(),
             ))
             .child(
-                settings_card(theme).child(max_statements_row).child(
+                settings_card(theme)
+                    .child(max_statements_row)
+                    .child(max_result_rows_row)
+                    .child(
                     toggle_row(
                         theme,
                         "options-stop-on-error",
@@ -2151,6 +2174,30 @@ impl AppView {
                     })),
                 ),
             )
+    }
+
+    /// Stage the auto result-row limit and show it in its field (built on first use).
+    fn set_options_query_result_limit(&mut self, value: String, cx: &mut Context<'_, Self>) {
+        self.options_query_result_limit = value.clone();
+        if let Some(input) = self.options_query_result_limit_input.clone() {
+            input.update(cx, |input, cx| input.set_text(value, cx));
+            return;
+        }
+        let theme = self.theme;
+        let weak = cx.weak_entity();
+        let input = cx.new(move |cx| {
+            TextInput::new(theme, value, TextInputOptions::default(), cx).on_change(Rc::new(
+                move |text, _window, cx| {
+                    // Keep only the digits, so the field always holds a valid count.
+                    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+                    let _ = weak.update(cx, |app, cx| {
+                        app.options_query_result_limit = digits;
+                        cx.notify();
+                    });
+                },
+            ))
+        });
+        self.options_query_result_limit_input = Some(input);
     }
 
     /// Stage the statement limit and show it in its field (built on first use).
@@ -2421,6 +2468,10 @@ impl AppView {
                         rustgrid_config::DEFAULT_MAX_STATEMENTS.to_string(),
                         cx,
                     );
+                    this.set_options_query_result_limit(
+                        rustgrid_config::DEFAULT_QUERY_RESULT_LIMIT.to_string(),
+                        cx,
+                    );
                     this.recording_shortcut = None;
                     this.sync_language_combo(cx);
                     this.sync_theme_combo(cx);
@@ -2533,6 +2584,9 @@ fn is_function_key(key: &str) -> bool {
 
 /// The element id of the statement-limit setting, so other views can point it out.
 pub(super) const OPTIONS_MAX_STATEMENTS: &str = "options-max-statements";
+
+/// The element id of the result-row-limit setting.
+pub(super) const OPTIONS_MAX_RESULT_ROWS: &str = "options-max-result-rows";
 
 /// A section's name in the Options navigation.
 fn options_section_label(section: OptionsSection) -> String {

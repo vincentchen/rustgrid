@@ -378,6 +378,10 @@ struct SettingsFile {
     /// The most statements one query run may execute (0: no limit).
     #[serde(default = "default_max_statements")]
     max_statements_per_run: u32,
+    /// Rows fetched per statement result set when the statement has no limit of its own
+    /// (0: no auto-limit). Options -> General changes it.
+    #[serde(default = "default_query_result_limit")]
+    query_result_limit: u64,
     /// Stop a script at its first failing statement (off: run the rest and report each).
     #[serde(default)]
     stop_on_error: bool,
@@ -464,6 +468,14 @@ fn default_max_statements() -> u32 {
     DEFAULT_MAX_STATEMENTS
 }
 
+/// Rows fetched for a statement that carries no limit of its own; see
+/// [`SettingsFile::query_result_limit`]. 0 disables the auto-limit.
+pub const DEFAULT_QUERY_RESULT_LIMIT: u64 = 1000;
+
+fn default_query_result_limit() -> u64 {
+    DEFAULT_QUERY_RESULT_LIMIT
+}
+
 #[derive(Debug, Clone)]
 pub struct AppSettings {
     pub theme: ThemeSetting,
@@ -530,6 +542,9 @@ pub struct AppSettings {
     pub single_click_open: bool,
     /// The most statements one query run may execute, against accidents (0: no limit).
     pub max_statements_per_run: u32,
+    /// Rows fetched per statement result set when the statement has no limit of its own
+    /// (0: no auto-limit).
+    pub query_result_limit: u64,
     /// Stop a script at its first failing statement (off: run the rest and report each).
     pub stop_on_error: bool,
     /// Where the updater checks for and downloads a new release: GitHub (canonical) or CNB (the
@@ -571,6 +586,7 @@ impl Default for AppSettings {
             restore_session: true,
             single_click_open: false,
             max_statements_per_run: DEFAULT_MAX_STATEMENTS,
+            query_result_limit: DEFAULT_QUERY_RESULT_LIMIT,
             stop_on_error: false,
             update_source: UpdateSource::default(),
         }
@@ -1023,6 +1039,7 @@ impl ConfigStore {
             restore_session: file.restore_session,
             single_click_open: file.single_click_open,
             max_statements_per_run: file.max_statements_per_run,
+            query_result_limit: file.query_result_limit,
             stop_on_error: file.stop_on_error,
             update_source: file.update_source,
         })
@@ -1063,6 +1080,7 @@ impl ConfigStore {
             restore_session: settings.restore_session,
             single_click_open: settings.single_click_open,
             max_statements_per_run: settings.max_statements_per_run,
+            query_result_limit: settings.query_result_limit,
             stop_on_error: settings.stop_on_error,
             update_source: settings.update_source,
             run_shortcut: None,

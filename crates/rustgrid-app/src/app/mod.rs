@@ -2796,6 +2796,9 @@ pub struct AppView {
     single_click_open: bool,
     /// The most statements one query run may execute, 0 for no limit (Options → General).
     max_statements_per_run: u32,
+    /// Rows fetched per statement result set when the statement has no limit of its own,
+    /// 0 to disable the auto-limit (Options → General).
+    query_result_limit: u64,
     /// Stop a script at its first failing statement (Options → General).
     stop_on_error: bool,
     /// Each query tab's 信息 text, in a read-only editor (select, Shift+arrows, Ctrl+C), by tab id.
@@ -2952,6 +2955,9 @@ pub struct AppView {
     /// The staged 常规 page statement limit (as typed) and stop-on-error toggle, applied on OK.
     options_max_statements: String,
     options_max_statements_input: Option<Entity<TextInput>>,
+    /// The staged 常规 page result-row limit (as typed), applied on OK.
+    options_query_result_limit: String,
+    options_query_result_limit_input: Option<Entity<TextInput>>,
     options_stop_on_error: bool,
     /// The Options window's right-click menu on a setting: where, and the setting's label.
     options_copy_menu: Option<(Point<Pixels>, String)>,
@@ -3777,6 +3783,7 @@ impl AppView {
             restore_session: settings.restore_session,
             single_click_open: settings.single_click_open,
             max_statements_per_run: settings.max_statements_per_run,
+            query_result_limit: settings.query_result_limit,
             stop_on_error: settings.stop_on_error,
             update_source: settings.update_source,
             query_info_editors: std::collections::HashMap::new(),
@@ -3934,6 +3941,8 @@ impl AppView {
             backup_sort: DetailSort::default(),
             options_max_statements: settings.max_statements_per_run.to_string(),
             options_max_statements_input: None,
+            options_query_result_limit: settings.query_result_limit.to_string(),
+            options_query_result_limit_input: None,
             options_stop_on_error: settings.stop_on_error,
             options_update_source: settings.update_source,
             options_copy_menu: None,
@@ -4403,6 +4412,7 @@ impl AppView {
             restore_session: self.restore_session,
             single_click_open: self.single_click_open,
             max_statements_per_run: self.max_statements_per_run,
+            query_result_limit: self.query_result_limit,
             stop_on_error: self.stop_on_error,
             update_source: self.update_source,
         }) {

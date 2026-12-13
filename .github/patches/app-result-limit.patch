@@ -1,0 +1,489 @@
+diff --git a/crates/rustgrid-app/locales/en.yml b/crates/rustgrid-app/locales/en.yml
+index 2d62333..2e858bc 100644
+--- a/crates/rustgrid-app/locales/en.yml
++++ b/crates/rustgrid-app/locales/en.yml
+@@ -19,6 +19,8 @@ options.copy_name: "Copy Setting Name"
+ options.copy_path: "Copy Setting Path"
+ options.general.max_statements: "Statement limit per run"
+ options.general.max_statements_hint: "Runs at most this many statements at a time and skips the rest with a notice. 0 means no limit."
++options.general.max_result_rows: "Max rows per query result set"
++options.general.max_result_rows_hint: "Appended automatically when a statement has no LIMIT/TOP of its own, so one query cannot pull an unbounded result set into memory. 0 means no limit."
+ options.general.stop_on_error: "Stop running a script when a statement fails"
+ options.general.stop_on_error_hint: "Stop a multi-statement script at the first failed statement."
+ options.general.preserve_object_search: "Keep the object search"
+diff --git a/crates/rustgrid-app/locales/ja.yml b/crates/rustgrid-app/locales/ja.yml
+index 0af5e30..6ed6ba2 100644
+--- a/crates/rustgrid-app/locales/ja.yml
++++ b/crates/rustgrid-app/locales/ja.yml
+@@ -19,6 +19,8 @@ options.copy_name: "設定名をコピー"
+ options.copy_path: "設定パスをコピー"
+ options.general.max_statements: "実行ごとの文の制限"
+ options.general.max_statements_hint: "一度に最大この数だけ文を実行し、残りは通知とともにスキップします。0は制限なしを意味します。"
++options.general.max_result_rows: "クエリ結果の最大行数"
++options.general.max_result_rows_hint: "ステートメントに LIMIT/TOP がない場合に自動で追加され、大きな結果セットでメモリを使い切るのを防ぎます。0 で無制限。"
+ options.general.stop_on_error: "文が失敗した場合にスクリプトの実行を停止"
+ options.general.stop_on_error_hint: "最初に失敗した文で複数文のスクリプトを停止します。"
+ options.general.preserve_object_search: "オブジェクト検索を保持"
+diff --git a/crates/rustgrid-app/locales/ko.yml b/crates/rustgrid-app/locales/ko.yml
+index 675ea93..e81eeb4 100644
+--- a/crates/rustgrid-app/locales/ko.yml
++++ b/crates/rustgrid-app/locales/ko.yml
+@@ -19,6 +19,8 @@ options.copy_name: "설정 이름 복사"
+ options.copy_path: "설정 경로 복사"
+ options.general.max_statements: "실행당 문장 제한"
+ options.general.max_statements_hint: "한 번에 최대 이만큼의 문장을 실행하고 나머지는 알림과 함께 건너뜁니다. 0은 제한 없음입니다."
++options.general.max_result_rows: "쿼리당 최대 결과 행 수"
++options.general.max_result_rows_hint: "문 자체에 LIMIT/TOP이 없을 때 자동으로 추가되어 대용량 결과 집합이 메모리를 과도하게 차지하는 것을 막습니다. 0은 제한 없음."
+ options.general.stop_on_error: "문장이 실패하면 스크립트 실행 중지"
+ options.general.stop_on_error_hint: "첫 번째 실패 문장에서 다중 문장 스크립트를 중지합니다."
+ options.general.preserve_object_search: "객체 검색 유지"
+diff --git a/crates/rustgrid-app/locales/ru.yml b/crates/rustgrid-app/locales/ru.yml
+index 4cee131..669255e 100644
+--- a/crates/rustgrid-app/locales/ru.yml
++++ b/crates/rustgrid-app/locales/ru.yml
+@@ -19,6 +19,8 @@ options.copy_name: "Копировать имя параметра"
+ options.copy_path: "Копировать путь параметра"
+ options.general.max_statements: "Лимит операторов за запуск"
+ options.general.max_statements_hint: "Выполняет не более указанного числа операторов за раз, остальные пропускает с уведомлением. 0 — без ограничения."
++options.general.max_result_rows: "Макс. строк в результате запроса"
++options.general.max_result_rows_hint: "Добавляется автоматически, если в запросе нет собственного LIMIT/TOP, чтобы большой результат не занимал чрезмерную память. 0 — без ограничения."
+ options.general.stop_on_error: "Останавливать скрипт при ошибке оператора"
+ options.general.stop_on_error_hint: "Останавливать скрипт с несколькими операторами на первой ошибке."
+ options.general.preserve_object_search: "Сохранять поиск по объектам"
+diff --git a/crates/rustgrid-app/locales/zh-CN.yml b/crates/rustgrid-app/locales/zh-CN.yml
+index 6dd596e..a19b7d9 100644
+--- a/crates/rustgrid-app/locales/zh-CN.yml
++++ b/crates/rustgrid-app/locales/zh-CN.yml
+@@ -19,6 +19,8 @@ options.copy_name: "复制设置名称"
+ options.copy_path: "复制设置路径"
+ options.general.max_statements: "每次运行的语句上限"
+ options.general.max_statements_hint: "一次最多运行这么多条语句，其余的会被跳过并给出提示。0 表示不限制。"
++options.general.max_result_rows: "单次查询最大结果行数（行）"
++options.general.max_result_rows_hint: "语句自身没有 LIMIT/TOP 时自动追加该行数上限，防止大结果集占用过多内存。0 表示不限制。"
+ options.general.stop_on_error: "某条语句失败时停止运行脚本"
+ options.general.stop_on_error_hint: "批量执行多条 SQL 时，遇到错误立即中断后续语句。"
+ options.general.preserve_object_search: "保留对象搜索"
+diff --git a/crates/rustgrid-app/locales/zh-TW.yml b/crates/rustgrid-app/locales/zh-TW.yml
+index e093d65..498a302 100644
+--- a/crates/rustgrid-app/locales/zh-TW.yml
++++ b/crates/rustgrid-app/locales/zh-TW.yml
+@@ -19,6 +19,8 @@ options.copy_name: "複製設定名稱"
+ options.copy_path: "複製設定路徑"
+ options.general.max_statements: "每次執行的語句上限"
+ options.general.max_statements_hint: "一次最多執行這麼多條語句，其餘的會被跳過並給出提示。0 表示不限制。"
++options.general.max_result_rows: "單次查詢最大結果行數（行）"
++options.general.max_result_rows_hint: "語句自身沒有 LIMIT/TOP 時自動追加該行數上限，防止大結果集佔用過多記憶體。0 表示不限制。"
+ options.general.stop_on_error: "某條語句失敗時停止執行指令碼"
+ options.general.stop_on_error_hint: "批次執行多條 SQL 時，遇到錯誤立即中斷後續語句。"
+ options.general.preserve_object_search: "保留物件搜尋"
+diff --git a/crates/rustgrid-app/src/app/mod.rs b/crates/rustgrid-app/src/app/mod.rs
+index e2c16d7..7768cb2 100644
+--- a/crates/rustgrid-app/src/app/mod.rs
++++ b/crates/rustgrid-app/src/app/mod.rs
+@@ -2796,6 +2796,9 @@ pub struct AppView {
+     single_click_open: bool,
+     /// The most statements one query run may execute, 0 for no limit (Options → General).
+     max_statements_per_run: u32,
++    /// Rows fetched per statement result set when the statement has no limit of its own,
++    /// 0 to disable the auto-limit (Options → General).
++    query_result_limit: u64,
+     /// Stop a script at its first failing statement (Options → General).
+     stop_on_error: bool,
+     /// Each query tab's 信息 text, in a read-only editor (select, Shift+arrows, Ctrl+C), by tab id.
+@@ -2952,6 +2955,9 @@ pub struct AppView {
+     /// The staged 常规 page statement limit (as typed) and stop-on-error toggle, applied on OK.
+     options_max_statements: String,
+     options_max_statements_input: Option<Entity<TextInput>>,
++    /// The staged 常规 page result-row limit (as typed), applied on OK.
++    options_query_result_limit: String,
++    options_query_result_limit_input: Option<Entity<TextInput>>,
+     options_stop_on_error: bool,
+     /// The Options window's right-click menu on a setting: where, and the setting's label.
+     options_copy_menu: Option<(Point<Pixels>, String)>,
+@@ -3727,6 +3733,7 @@ impl AppView {
+             restore_session: settings.restore_session,
+             single_click_open: settings.single_click_open,
+             max_statements_per_run: settings.max_statements_per_run,
++            query_result_limit: settings.query_result_limit,
+             stop_on_error: settings.stop_on_error,
+             update_source: settings.update_source,
+             query_info_editors: std::collections::HashMap::new(),
+@@ -3884,6 +3891,8 @@ impl AppView {
+             backup_sort: DetailSort::default(),
+             options_max_statements: settings.max_statements_per_run.to_string(),
+             options_max_statements_input: None,
++            options_query_result_limit: settings.query_result_limit.to_string(),
++            options_query_result_limit_input: None,
+             options_stop_on_error: settings.stop_on_error,
+             options_update_source: settings.update_source,
+             options_copy_menu: None,
+@@ -4353,6 +4362,7 @@ impl AppView {
+             restore_session: self.restore_session,
+             single_click_open: self.single_click_open,
+             max_statements_per_run: self.max_statements_per_run,
++            query_result_limit: self.query_result_limit,
+             stop_on_error: self.stop_on_error,
+             update_source: self.update_source,
+         }) {
+diff --git a/crates/rustgrid-app/src/app/options.rs b/crates/rustgrid-app/src/app/options.rs
+index 78de29d..33a08b6 100644
+--- a/crates/rustgrid-app/src/app/options.rs
++++ b/crates/rustgrid-app/src/app/options.rs
+@@ -466,6 +466,7 @@ impl AppView {
+         self.options_data_dir_moving = false;
+         self.options_data_dir_close = false;
+         self.set_options_max_statements(self.max_statements_per_run.to_string(), cx);
++        self.set_options_query_result_limit(self.query_result_limit.to_string(), cx);
+         self.recording_shortcut = None;
+         self.ensure_shortcut_search(cx);
+         self.ensure_language_combo(cx);
+@@ -1071,6 +1072,9 @@ impl AppView {
+         if let Ok(limit) = self.options_max_statements.trim().parse::<u32>() {
+             self.max_statements_per_run = limit;
+         }
++        if let Ok(limit) = self.options_query_result_limit.trim().parse::<u64>() {
++            self.query_result_limit = limit;
++        }
+         self.recording_shortcut = None;
+         // Re-bind every command: the previously bound keystrokes are shadowed by a `NoAction`
+         // so a changed or cleared shortcut stops firing.
+@@ -1982,6 +1986,22 @@ impl AppView {
+                     .bg(rgba(theme.primary << 8 | 0x1f))
+             },
+         );
++        let max_result_rows_row = setting_row(
++            OPTIONS_MAX_RESULT_ROWS,
++            theme,
++            t!("options.general.max_result_rows").to_string(),
++            Some(t!("options.general.max_result_rows_hint").to_string()),
++            div()
++                .w(px(80.0))
++                .flex_none()
++                .children(self.options_query_result_limit_input.clone())
++                .into_any_element(),
++            true,
++        )
++        .on_mouse_down(
++            MouseButton::Right,
++            self.copy_label_menu(t!("options.general.max_result_rows").to_string(), cx),
++        );
+ 
+         div()
+             .flex()
+@@ -2139,7 +2159,10 @@ impl AppView {
+                 t!("options.general.execution").to_string(),
+             ))
+             .child(
+-                settings_card(theme).child(max_statements_row).child(
++                settings_card(theme)
++                    .child(max_statements_row)
++                    .child(max_result_rows_row)
++                    .child(
+                     toggle_row(
+                         theme,
+                         "options-stop-on-error",
+@@ -2160,6 +2183,30 @@ impl AppView {
+             )
+     }
+ 
++    /// Stage the auto result-row limit and show it in its field (built on first use).
++    fn set_options_query_result_limit(&mut self, value: String, cx: &mut Context<'_, Self>) {
++        self.options_query_result_limit = value.clone();
++        if let Some(input) = self.options_query_result_limit_input.clone() {
++            input.update(cx, |input, cx| input.set_text(value, cx));
++            return;
++        }
++        let theme = self.theme;
++        let weak = cx.weak_entity();
++        let input = cx.new(move |cx| {
++            TextInput::new(theme, value, TextInputOptions::default(), cx).on_change(Rc::new(
++                move |text, _window, cx| {
++                    // Keep only the digits, so the field always holds a valid count.
++                    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
++                    let _ = weak.update(cx, |app, cx| {
++                        app.options_query_result_limit = digits;
++                        cx.notify();
++                    });
++                },
++            ))
++        });
++        self.options_query_result_limit_input = Some(input);
++    }
++
+     /// Stage the statement limit and show it in its field (built on first use).
+     fn set_options_max_statements(&mut self, value: String, cx: &mut Context<'_, Self>) {
+         self.options_max_statements = value.clone();
+@@ -2428,6 +2475,10 @@ impl AppView {
+                         rustgrid_config::DEFAULT_MAX_STATEMENTS.to_string(),
+                         cx,
+                     );
++                    this.set_options_query_result_limit(
++                        rustgrid_config::DEFAULT_QUERY_RESULT_LIMIT.to_string(),
++                        cx,
++                    );
+                     this.recording_shortcut = None;
+                     this.sync_language_combo(cx);
+                     this.sync_theme_combo(cx);
+@@ -2541,6 +2592,9 @@ fn is_function_key(key: &str) -> bool {
+ /// The element id of the statement-limit setting, so other views can point it out.
+ pub(super) const OPTIONS_MAX_STATEMENTS: &str = "options-max-statements";
+ 
++/// The element id of the result-row-limit setting.
++pub(super) const OPTIONS_MAX_RESULT_ROWS: &str = "options-max-result-rows";
++
+ /// A section's name in the Options navigation.
+ fn options_section_label(section: OptionsSection) -> String {
+     match section {
+diff --git a/crates/rustgrid-app/src/app/query.rs b/crates/rustgrid-app/src/app/query.rs
+index e017e01..cb22e66 100644
+--- a/crates/rustgrid-app/src/app/query.rs
++++ b/crates/rustgrid-app/src/app/query.rs
+@@ -23,6 +23,108 @@ struct GroupQueryOutcome {
+     result: Result<Vec<rustgrid_core::QueryResult>, String>,
+ }
+ 
++/// Append the configured per-statement result limit to a query that has none of its
++/// own, so a bare `SELECT` cannot materialize an unbounded result set in the grid.
++/// `0` disables the auto-limit. Statements whose shape this cannot safely extend
++/// (locking clauses, SQL Server unions) are returned unchanged.
++fn apply_result_limit(
++    statement: &str,
++    dialect: rustgrid_core::DriverDialect,
++    limit: u64,
++) -> String {
++    if limit == 0 {
++        return statement.to_string();
++    }
++    let mysql = dialect == rustgrid_core::DriverDialect::Mysql;
++    let toks = sql_lex::tokens(statement, mysql);
++    // (uppercase keyword, paren depth at its start, byte range)
++    let mut keywords: Vec<(String, i32, std::ops::Range<usize>)> = Vec::new();
++    let mut depth: i32 = 0;
++    let mut cursor = 0usize;
++    for (range, kind) in &toks {
++        for ch in statement[cursor..range.start].chars() {
++            match ch {
++                '(' => depth += 1,
++                ')' => depth -= 1,
++                _ => {}
++            }
++        }
++        cursor = range.end;
++        if *kind == sql_lex::TokenKind::Keyword {
++            keywords.push((
++                statement[range.clone()].to_ascii_uppercase(),
++                depth,
++                range.clone(),
++            ));
++        }
++    }
++    let top: Vec<&(String, i32, std::ops::Range<usize>)> =
++        keywords.iter().filter(|k| k.1 == 0).collect();
++    let first = top.first().map(|k| k.0.as_str()).unwrap_or("");
++    let is_query = match first {
++        "SELECT" => true,
++        "WITH" => {
++            top.iter().any(|k| k.0 == "SELECT")
++                && !top
++                    .iter()
++                    .any(|k| matches!(k.0.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE"))
++        }
++        _ => false,
++    };
++    if !is_query {
++        return statement.to_string();
++    }
++    let has_limit = top
++        .iter()
++        .any(|k| matches!(k.0.as_str(), "LIMIT" | "FETCH" | "ROWNUM" | "TOP"));
++    if has_limit {
++        return statement.to_string();
++    }
++    // SELECT ... FOR UPDATE/SHARE: a LIMIT clause would have to precede the locking
++    // clause, so leave such statements alone.
++    let locking = top
++        .windows(2)
++        .any(|w| w[0].0 == "FOR" && matches!(w[1].0.as_str(), "UPDATE" | "SHARE" | "NO"));
++    if locking {
++        return statement.to_string();
++    }
++    let base = statement.trim().trim_end_matches(';').trim_end();
++    match dialect {
++        rustgrid_core::DriverDialect::SqlServer => {
++            if top.iter().any(|k| k.0 == "UNION") {
++                return statement.to_string();
++            }
++            let Some(select) = top.iter().find(|k| k.0 == "SELECT") else {
++                return statement.to_string();
++            };
++            let mut insert_at = select.2.end;
++            for k in top.iter() {
++                if k.2.start < insert_at {
++                    continue;
++                }
++                if matches!(k.0.as_str(), "DISTINCT" | "ALL") {
++                    insert_at = k.2.end;
++                }
++                break;
++            }
++            let insert_at = insert_at.min(base.len());
++            let (head, tail) = base.split_at(insert_at);
++            format!("{head} TOP ({limit}){tail}")
++        }
++        rustgrid_core::DriverDialect::Oracle => format!("{base} FETCH FIRST {limit} ROWS ONLY"),
++        _ => format!("{base} LIMIT {limit}"),
++    }
++}
++
++/// Hand freed heap pages back to the OS after a large result set is dropped; without
++/// this the process RSS stays near the peak of the largest query for the whole session.
++fn trim_allocator() {
++    #[cfg(target_os = "linux")]
++    unsafe {
++        libc::malloc_trim(0);
++    }
++}
++
+ impl AppView {
+     pub(super) fn default_query_connection(&self, cx: &Context<'_, Self>) -> Option<usize> {
+         // A database picked in the connection tree wins, even before its connection is connected.
+@@ -333,6 +435,7 @@ impl AppView {
+                 self.grids.remove(position);
+             }
+         }
++        trim_allocator();
+         match self.active_query {
+             Some(active) if active == index => {
+                 self.active_query = if self.queries.is_empty() {
+@@ -923,6 +1026,11 @@ impl AppView {
+         } else {
+             0
+         };
++        let result_limit = self.query_result_limit;
++        let statements: Vec<String> = statements
++            .into_iter()
++            .map(|statement| apply_result_limit(&statement, dialect, result_limit))
++            .collect();
+         let executable = statements.join(";\n");
+         let stop_on_error = self.stop_on_error;
+         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+@@ -1214,6 +1322,7 @@ impl AppView {
+         let jobs = self.group_query_jobs(&targets);
+         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+         let max_statements = self.max_statements_per_run as usize;
++        let result_limit = self.query_result_limit;
+         let stop_on_error = self.stop_on_error;
+         let runtime = self.runtime.clone();
+ 
+@@ -1418,6 +1527,10 @@ impl AppView {
+                 } else {
+                     0
+                 };
++                let statements: Vec<String> = statements
++                    .into_iter()
++                    .map(|statement| apply_result_limit(&statement, dialect, result_limit))
++                    .collect();
+ 
+                 let target_started = std::time::Instant::now();
+                 let opened = {
+@@ -1843,6 +1956,7 @@ impl AppView {
+             tab.result_error = error;
+         }
+         self.active_grid = None;
++        trim_allocator();
+         cx.notify();
+     }
+ 
+@@ -1973,6 +2087,7 @@ impl AppView {
+                 self.grids.remove(position);
+             }
+         }
++        trim_allocator();
+ 
+         match result {
+             Ok(plans) => {
+diff --git a/crates/rustgrid-app/src/main.rs b/crates/rustgrid-app/src/main.rs
+index a372bc0..cc30be6 100644
+--- a/crates/rustgrid-app/src/main.rs
++++ b/crates/rustgrid-app/src/main.rs
+@@ -31,6 +31,16 @@ use crate::assets::Assets;
+ use crate::runtime::Runtime;
+ 
+ fn main() {
++    // Hand freed heap back to the OS promptly: a large result set dropped after a query
++    // would otherwise leave the process RSS near its peak for the whole session. Lowering
++    // the trim threshold (and routing big allocations through mmap) makes glibc release
++    // those pages instead of keeping them in the arena.
++    #[cfg(target_os = "linux")]
++    unsafe {
++        libc::mallopt(libc::M_TRIM_THRESHOLD, 64 * 1024);
++        libc::mallopt(libc::M_MMAP_THRESHOLD, 64 * 1024);
++    }
++
+     // Dropping a SQLite database onto RustGrid.exe launches the executable with the file as its
+     // argument; the running copy opens it when one exists, so a second process never starts.
+     let startup_paths: Vec<std::path::PathBuf> = std::env::args_os()
+diff --git a/crates/rustgrid-config/src/lib.rs b/crates/rustgrid-config/src/lib.rs
+index 725b7a9..3b9c30c 100644
+--- a/crates/rustgrid-config/src/lib.rs
++++ b/crates/rustgrid-config/src/lib.rs
+@@ -378,6 +378,10 @@ struct SettingsFile {
+     /// The most statements one query run may execute (0: no limit).
+     #[serde(default = "default_max_statements")]
+     max_statements_per_run: u32,
++    /// Rows fetched per statement result set when the statement has no limit of its own
++    /// (0: no auto-limit). Options -> General changes it.
++    #[serde(default = "default_query_result_limit")]
++    query_result_limit: u64,
+     /// Stop a script at its first failing statement (off: run the rest and report each).
+     #[serde(default)]
+     stop_on_error: bool,
+@@ -464,6 +468,14 @@ fn default_max_statements() -> u32 {
+     DEFAULT_MAX_STATEMENTS
+ }
+ 
++/// Rows fetched for a statement that carries no limit of its own; see
++/// [`SettingsFile::query_result_limit`]. 0 disables the auto-limit.
++pub const DEFAULT_QUERY_RESULT_LIMIT: u64 = 1000;
++
++fn default_query_result_limit() -> u64 {
++    DEFAULT_QUERY_RESULT_LIMIT
++}
++
+ #[derive(Debug, Clone)]
+ pub struct AppSettings {
+     pub theme: ThemeSetting,
+@@ -530,6 +542,9 @@ pub struct AppSettings {
+     pub single_click_open: bool,
+     /// The most statements one query run may execute, against accidents (0: no limit).
+     pub max_statements_per_run: u32,
++    /// Rows fetched per statement result set when the statement has no limit of its own
++    /// (0: no auto-limit).
++    pub query_result_limit: u64,
+     /// Stop a script at its first failing statement (off: run the rest and report each).
+     pub stop_on_error: bool,
+     /// Where the updater checks for and downloads a new release: GitHub (canonical) or CNB (the
+@@ -571,6 +586,7 @@ impl Default for AppSettings {
+             restore_session: true,
+             single_click_open: false,
+             max_statements_per_run: DEFAULT_MAX_STATEMENTS,
++            query_result_limit: DEFAULT_QUERY_RESULT_LIMIT,
+             stop_on_error: false,
+             update_source: UpdateSource::default(),
+         }
+@@ -1023,6 +1039,7 @@ impl ConfigStore {
+             restore_session: file.restore_session,
+             single_click_open: file.single_click_open,
+             max_statements_per_run: file.max_statements_per_run,
++            query_result_limit: file.query_result_limit,
+             stop_on_error: file.stop_on_error,
+             update_source: file.update_source,
+         })
+@@ -1063,6 +1080,7 @@ impl ConfigStore {
+             restore_session: settings.restore_session,
+             single_click_open: settings.single_click_open,
+             max_statements_per_run: settings.max_statements_per_run,
++            query_result_limit: settings.query_result_limit,
+             stop_on_error: settings.stop_on_error,
+             update_source: settings.update_source,
+             run_shortcut: None,

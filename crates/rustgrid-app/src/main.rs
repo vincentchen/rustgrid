@@ -33,6 +33,16 @@ use crate::assets::Assets;
 use crate::runtime::Runtime;
 
 fn main() {
+    // Hand freed heap back to the OS promptly: a large result set dropped after a query
+    // would otherwise leave the process RSS near its peak for the whole session. Lowering
+    // the trim threshold (and routing big allocations through mmap) makes glibc release
+    // those pages instead of keeping them in the arena.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 64 * 1024);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 64 * 1024);
+    }
+
     // Dropping a SQLite database onto RustGrid.exe launches the executable with the file as its
     // argument; the running copy opens it when one exists, so a second process never starts.
     let startup_paths: Vec<std::path::PathBuf> = std::env::args_os()
