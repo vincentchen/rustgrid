@@ -25,6 +25,8 @@ docker run --rm --platform linux/amd64 \
   -v "$WORK:/out" \
   -e RUN_SECONDS="$RUN_SECONDS" \
   -e DIAG="$DIAG" \
+  -e KYLIN_SKIP_NOTO="${KYLIN_SKIP_NOTO:-0}" \
+  -e KYLIN_HIDE_CJK="${KYLIN_HIDE_CJK:-0}" \
   "$IMAGE" bash -c '
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
