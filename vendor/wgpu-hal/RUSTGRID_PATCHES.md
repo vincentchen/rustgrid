@@ -30,6 +30,23 @@ for the platform display does not work: Mesa 20.0.8 segfaults inside
 
 Drop this patch once the pinned wgpu-hal no longer needs it.
 
+## Prefer a context that can compile compute shaders
+
+`src/gles/egl.rs`, in `Inner::create`: upstream tries a desktop OpenGL 3.3 context first and
+only falls back to OpenGL ES if that fails. A 3.3 core context has no compute shaders in its
+GLSL version (3.30), so naga refuses the internal compute pipelines wgpu-core creates for
+indirect-draw validation, the device is lost during `request_device`, and no adapter is usable:
+
+```
+ERROR wgpu_core::indirect_validation: indirect-validation error: ComputePipeline(Internal("The selected version doesn't support Features(BUFFER_STORAGE | COMPUTE_SHADER | DYNAMIC_ARRAY_SIZE)"))
+ INFO gpui_wgpu::wgpu_context: Adapter llvmpipe (LLVM 11.0.0, 128 bits) (Gl) failed: Failed to create wgpu device: Parent device is lost
+```
+
+llvmpipe in Mesa 20.0.8 tops out at desktop GL 3.3 core, but offers GLES 3.1 (GLSL ES 3.10),
+which does have compute shaders. The patched order is desktop GL 4.3, then GLES 3.x, then
+desktop GL 3.3 as a last resort for drivers with no GLES context at all. On drivers with a
+modern desktop GL nothing changes.
+
 ## Pass an XCB window id to EGL by value
 
 `src/gles/egl.rs`, in `Surface::configure`: an `Xcb` window was handed to `eglCreateWindowSurface`

@@ -590,12 +590,28 @@ impl Inner {
             };
 
             let result = if supports_opengl {
-                create_context(khronos_egl::OPENGL_API, &gl_context_attributes).or_else(
-                    |gl_error| {
-                        log::debug!("Failed to create desktop OpenGL context: {gl_error}, falling back to OpenGL ES");
+                // RUSTGRID_PATCH: prefer a context whose GLSL version can do compute shaders.
+                // Desktop GL 4.3+ and GLES 3.1+ qualify; a desktop GL 3.3 context does not, and
+                // naga then refuses the compute pipelines wgpu-core builds internally, which
+                // loses the device ("Parent device is lost") and leaves no usable adapter.
+                // llvmpipe on Kylin V10 SP1's Mesa 20.0.8 tops out at desktop GL 3.3 core and
+                // GLES 3.1, so 4.3 fails and GLES is what runs. Order: 4.3 desktop, GLES, 3.3
+                // desktop as the last resort for drivers with no GLES at all.
+                let mut gl430_context_attributes = gl_context_attributes.clone();
+                gl430_context_attributes[1] = 4;
+                create_context(khronos_egl::OPENGL_API, &gl430_context_attributes).or_else(
+                    |gl430_error| {
+                        log::debug!(
+                            "Failed to create desktop OpenGL 4.3 context: {gl430_error}, trying OpenGL ES"
+                        );
                         create_context(khronos_egl::OPENGL_ES_API, &gles_context_attributes)
                     },
-                )
+                ).or_else(|gles_error| {
+                    log::debug!(
+                        "Failed to create OpenGL ES context: {gles_error}, falling back to desktop OpenGL 3.3"
+                    );
+                    create_context(khronos_egl::OPENGL_API, &gl_context_attributes)
+                })
             } else {
                 create_context(khronos_egl::OPENGL_ES_API, &gles_context_attributes)
             };
