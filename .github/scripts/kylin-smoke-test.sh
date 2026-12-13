@@ -62,6 +62,8 @@ if [ "${DIAG}" = 1 ]; then
   cat > /tmp/eglprobe.c <<'"'"'EOF'"'"'
 #include <EGL/egl.h>
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -79,6 +81,30 @@ static void try_tier(const char *name, EGLDisplay d, const EGLint *attrs) {
     }
 }
 
+static Window make_window(Display *x, Visual *visual, int depth) {
+    XSetWindowAttributes swa;
+    memset(&swa, 0, sizeof swa);
+    swa.colormap = XCreateColormap(x, DefaultRootWindow(x), visual, AllocNone);
+    swa.event_mask = StructureNotifyMask;
+    Window w = XCreateWindow(x, DefaultRootWindow(x), 0, 0, 320, 200, 0, depth,
+                             InputOutput, visual, CWColormap | CWEventMask, &swa);
+    XMapWindow(x, w);
+    XSync(x, False);
+    return w;
+}
+
+static EGLSurface surf(EGLDisplay d, EGLConfig cfg, Window w, const char *how, int by_pointer) {
+    EGLSurface s;
+    if (by_pointer) {
+        uint32_t id = (uint32_t)w;
+        s = eglCreateWindowSurface(d, cfg, (EGLNativeWindowType)&id, NULL);
+    } else {
+        s = eglCreateWindowSurface(d, cfg, (EGLNativeWindowType)(uintptr_t)w, NULL);
+    }
+    printf("%-28s -> surface=%p err=0x%x\n", how, (void *)s, eglGetError());
+    return s;
+}
+
 int main(void) {
     Display *x = XOpenDisplay(NULL);
     if (!x) { puts("probe: XOpenDisplay failed"); return 2; }
@@ -93,44 +119,55 @@ int main(void) {
     EGLint tier2[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                       EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
                       EGL_NATIVE_RENDERABLE, EGL_TRUE, EGL_NONE};
-    EGLint tier2a[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                       EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-                       EGL_NATIVE_RENDERABLE, EGL_TRUE, EGL_ALPHA_SIZE, 8, EGL_NONE};
-    EGLint tier1a[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                       EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_ALPHA_SIZE, 8, EGL_NONE};
+    /* What wgpu-hal actually asks for once it decides the framebuffer is sRGB. */
+    EGLint wgpu_attrs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                           EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+                           EGL_NATIVE_RENDERABLE, EGL_TRUE, EGL_ALPHA_SIZE, 8, EGL_NONE};
     try_tier("tier0", d, tier0);
     try_tier("tier1", d, tier1);
     try_tier("tier2", d, tier2);
-    try_tier("tier1+alpha8", d, tier1a);
-    try_tier("tier2+alpha8", d, tier2a);
+    try_tier("wgpu", d, wgpu_attrs);
 
-    /* Present to a depth-32 window the way gpui does, with the weak config. */
     EGLConfig cfg[512];
-    EGLint n = 0;
-    eglChooseConfig(d, tier1, cfg, 512, &n);
-    if (n > 0) {
-        XVisualInfo vi = {0}, *vis = NULL;
-        int cnt = 0;
-        EGLint vid = 0;
-        eglGetConfigAttrib(d, cfg[0], EGL_NATIVE_VISUAL_ID, &vid);
-        vi.visualid = vid;
-        vis = XGetVisualInfo(x, VisualIDMask, &vi, &cnt);
-        printf("probe: tier1 visual 0x%x found=%d depth=%d\n", vid, cnt, vis ? vis[0].depth : -1);
-        if (cnt > 0) {
-            XSetWindowAttributes swa;
-            memset(&swa, 0, sizeof swa);
-            swa.colormap = XCreateColormap(x, DefaultRootWindow(x), vis[0].visual, AllocNone);
-            swa.event_mask = StructureNotifyMask;
-            Window w = XCreateWindow(x, DefaultRootWindow(x), 0, 0, 320, 200, 0, vis[0].depth,
-                                     InputOutput, vis[0].visual, CWColormap | CWEventMask, &swa);
-            XMapWindow(x, w);
-            XSync(x, False);
-            EGLSurface s = eglCreateWindowSurface(d, cfg[0], (EGLNativeWindowType)w, NULL);
-            printf("probe: eglCreateWindowSurface=%p err=0x%x\n", (void *)s, eglGetError());
-            if (s != EGL_NO_SURFACE) {
-                eglMakeCurrent(d, s, s, EGL_NO_CONTEXT);
-                printf("probe: eglSwapBuffers=%d err=0x%x\n", eglSwapBuffers(d, s), eglGetError());
-            }
+    EGLint n = 0, vid = 0;
+    eglChooseConfig(d, wgpu_attrs, cfg, 512, &n);
+    if (n == 0) return 0;
+    eglGetConfigAttrib(d, cfg[0], EGL_NATIVE_VISUAL_ID, &vid);
+
+    XVisualInfo vi = {0}, *vis = NULL;
+    int cnt = 0;
+    vi.visualid = (VisualID)vid;
+    vis = XGetVisualInfo(x, VisualIDMask, &vi, &cnt);
+    printf("probe: wgpu config visual=0x%x depth=%d found=%d\n", vid, cnt ? vis[0].depth : -1, cnt);
+    if (cnt == 0) return 0;
+
+    /* The window gpui creates is a 32-bit one; check the config can still take it. */
+    XVisualInfo argb = {0}, *argb_vis = NULL;
+    int argb_cnt = 0;
+    XMatchVisualInfo(x, DefaultScreen(x), 32, TrueColor, &argb);
+    if (argb.visualid) {
+        argb_vis = XGetVisualInfo(x, VisualIDMask, &argb, &argb_cnt);
+        printf("probe: depth-32 visual=0x%x found=%d\n", argb.visualid, argb_cnt);
+    }
+
+    Window w = make_window(x, vis[0].visual, vis[0].depth);
+    EGLSurface s_value = surf(d, cfg[0], w, "matching window, by value", 0);
+    EGLSurface s_ptr = surf(d, cfg[0], w, "matching window, by pointer", 1);
+
+    if (argb_cnt > 0) {
+        Window w32 = make_window(x, argb_vis[0].visual, argb_vis[0].depth);
+        surf(d, cfg[0], w32, "gpui depth-32 window, by value", 0);
+        surf(d, cfg[0], w32, "gpui depth-32 window, by pointer", 1);
+    }
+
+    EGLSurface ok = s_value != EGL_NO_SURFACE ? s_value : s_ptr;
+    if (ok != EGL_NO_SURFACE) {
+        EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+        EGLContext ctx = eglCreateContext(d, cfg[0], EGL_NO_CONTEXT, ctx_attrs);
+        printf("probe: eglCreateContext=%p err=0x%x\n", (void *)ctx, eglGetError());
+        if (ctx != EGL_NO_CONTEXT) {
+            printf("probe: eglMakeCurrent=%d err=0x%x\n", eglMakeCurrent(d, ok, ok, ctx), eglGetError());
+            printf("probe: eglSwapBuffers=%d err=0x%x\n", eglSwapBuffers(d, ok), eglGetError());
         }
     }
     return 0;
