@@ -245,6 +245,175 @@ int main(void) {
 }
 EOF
   gcc -O1 -o /tmp/eglprobe /tmp/eglprobe.c -lEGL -lX11 -lGLESv2 -lGL && /tmp/eglprobe 2>&1 | tee /out/eglprobe.txt
+
+  # Isolated Mesa check: upload a gradient texture four ways (client data vs PBO,
+  # R8 vs RGBA/BGRA), draw it sampling the texture, and read the pixels back.
+  $APT install -y -qq --no-install-recommends libgles2-mesa-dev >/dev/null 2>&1 || true
+  cat > /tmp/texprobe.c <<'"'"'EOF'"'"'
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *VS =
+    "#version 300 es\n"
+    "layout(location=0) in vec2 pos;\n"
+    "layout(location=1) in vec2 uv;\n"
+    "out vec2 vuv;\n"
+    "void main(){ vuv = uv; gl_Position = vec4(pos, 0.0, 1.0); }\n";
+static const char *FS =
+    "#version 300 es\n"
+    "precision mediump float;\n"
+    "in vec2 vuv;\n"
+    "out vec4 o;\n"
+    "uniform sampler2D t;\n"
+    "void main(){ o = texture(t, vuv); }\n";
+
+static GLuint compile(GLenum type, const char *src) {
+    GLuint s = glCreateShader(type);
+    glShaderSource(s, 1, &src, NULL);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char buf[1024];
+        glGetShaderInfoLog(s, sizeof buf, NULL, buf);
+        printf("shader log: %s\n", buf);
+    }
+    return s;
+}
+
+static GLuint run_case(const char *name, GLenum fmt, GLenum internal, int with_pbo,
+                     const unsigned char *data, int nbytes) {
+    const int W = 64, H = 64;
+    GLuint tex;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, internal, W, H, 0, fmt, GL_UNSIGNED_BYTE, NULL);
+    if (with_pbo) {
+        GLuint pbo;
+        glGenBuffers(1, &pbo);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+        glBufferData(GL_PIXEL_UNPACK_BUFFER, nbytes, data, GL_STATIC_DRAW);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, fmt, GL_UNSIGNED_BYTE, (void *)0);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glDeleteBuffers(1, &pbo);
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, fmt, GL_UNSIGNED_BYTE, data);
+    }
+    GLenum err = glGetError();
+    printf("%-28s upload err=0x%x\n", name, err);
+    fflush(stdout);
+    return tex;
+}
+
+static GLuint prog, vao, dst_tex, fbo;
+
+static void draw_and_read(const char *name, GLuint tex) {
+    unsigned char px[64 * 64 * 4];
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, 64, 64);
+    glUseProgram(prog);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glUniform1i(glGetUniformLocation(prog, "t"), 0);
+    glBindVertexArray(vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glFinish();
+    glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    long sum = 0;
+    int nonzero = 0;
+    for (int i = 0; i < 64 * 64; i++) {
+        sum += px[i * 4];
+        if (px[i * 4] || px[i * 4 + 1] || px[i * 4 + 2] || px[i * 4 + 3]) nonzero++;
+    }
+    printf("%-28s draw err=0x%x meanR=%.1f nonzero=%d first_row_r=%d,%d,%d,%d\n",
+           name, glGetError(), (double)sum / (64 * 64), nonzero,
+           px[0], px[4], px[8], px[12]);
+    fflush(stdout);
+}
+
+int main(void) {
+    EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLint maj = 0, min = 0;
+    if (!eglInitialize(d, &maj, &min)) { printf("texprobe: eglInitialize failed 0x%x\n", eglGetError()); return 1; }
+    eglBindAPI(EGL_OPENGL_ES_API);
+    EGLint cfg_attrs[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                          EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+    EGLConfig cfg;
+    EGLint n = 0;
+    if (!eglChooseConfig(d, cfg_attrs, &cfg, 1, &n) || n == 0) { printf("texprobe: no config 0x%x\n", eglGetError()); return 1; }
+    EGLint pb[] = {EGL_WIDTH, 64, EGL_HEIGHT, 64, EGL_NONE};
+    EGLSurface surf = eglCreatePbufferSurface(d, cfg, pb);
+    EGLint ctx_attrs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 1, EGL_NONE};
+    EGLContext ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, ctx_attrs);
+    if (ctx == EGL_NO_CONTEXT || !eglMakeCurrent(d, surf, surf, ctx)) {
+        printf("texprobe: context failed 0x%x\n", eglGetError());
+        return 1;
+    }
+    printf("texprobe: GL_VERSION=%s\n", glGetString(GL_VERSION));
+
+    prog = glCreateProgram();
+    glAttachShader(prog, compile(GL_VERTEX_SHADER, VS));
+    glAttachShader(prog, compile(GL_FRAGMENT_SHADER, FS));
+    glLinkProgram(prog);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    printf("texprobe: program linked=%d err=0x%x\n", linked, glGetError());
+
+    static const float verts[] = {-1,-1, 0,0,  3,-1, 2,0,  -1,3, 0,2};
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    GLuint vbo;
+    glGenBuffers(1, &vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof verts, verts, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, (void *)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, (void *)8);
+    glEnableVertexAttribArray(1);
+
+    glGenTextures(1, &dst_tex);
+    glBindTexture(GL_TEXTURE_2D, dst_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst_tex, 0);
+    printf("texprobe: fbo status=0x%x\n", glCheckFramebufferStatus(GL_FRAMEBUFFER));
+
+    static unsigned char grad_r8[64 * 64];
+    static unsigned char grad_rgba[64 * 64 * 4];
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            grad_r8[y * 64 + x] = (unsigned char)(x * 4);
+            unsigned char *px = &grad_rgba[(y * 64 + x) * 4];
+            px[0] = (unsigned char)(x * 4);
+            px[1] = 128;
+            px[2] = 255;
+            px[3] = 255;
+        }
+
+    GLuint t;
+    t = run_case("R8 client", GL_RED, GL_R8, 0, grad_r8, sizeof grad_r8);
+    draw_and_read("R8 client", t);
+    t = run_case("R8 pbo", GL_RED, GL_R8, 1, grad_r8, sizeof grad_r8);
+    draw_and_read("R8 pbo", t);
+    t = run_case("RGBA client", GL_RGBA, GL_RGBA8, 0, grad_rgba, sizeof grad_rgba);
+    draw_and_read("RGBA client", t);
+    t = run_case("RGBA pbo", GL_RGBA, GL_RGBA8, 1, grad_rgba, sizeof grad_rgba);
+    draw_and_read("RGBA pbo", t);
+    t = run_case("BGRA client", 0x80E1, GL_RGBA8, 0, grad_rgba, sizeof grad_rgba);
+    draw_and_read("BGRA client", t);
+    return 0;
+}
+EOF
+  gcc -O1 -o /tmp/texprobe /tmp/texprobe.c -lEGL -lGLESv2 && /tmp/texprobe 2>&1 | tee /out/texprobe.txt || true
+  gcc -O1 -o /tmp/eglprobe /tmp/eglprobe.c -lEGL -lX11 -lGLESv2 -lGL && /tmp/eglprobe 2>&1 | tee /out/eglprobe.txt
 fi
 
 if [ "${DIAG}" = 1 ]; then
