@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_noto:
+        description: Do not install fonts-noto-cjk (font experiment)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -59,6 +64,7 @@ jobs:
       - name: Start the binary inside Kylin V10 SP1
         env:
           KYLIN_DIAG: ${{ inputs.diagnostics && '1' || '0' }}
+          KYLIN_SKIP_NOTO: ${{ inputs.skip_noto && '1' || '0' }}
           KYLIN_WORK: ${{ runner.temp }}/kylin-work
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
 

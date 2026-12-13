@@ -30,18 +30,18 @@ for the platform display does not work: Mesa 20.0.8 segfaults inside
 
 Drop this patch once the pinned wgpu-hal no longer needs it.
 
-## Keep the upstream context order (desktop GL before GLES)
+## Prefer a context that can compile storage-buffer shaders
 
-`src/gles/egl.rs`, in `Inner::create`: no change to which context is tried — this note
-records why the obvious alternative was rejected. A desktop GL 3.3 core context has no
-compute shaders in its GLSL version (3.30), so naga refused wgpu-core's internal
-indirect-validation pipelines and device creation failed with "Parent device is lost".
-Preferring GL 4.3, then GLES 3.1, then desktop 3.3 fixes that, but on the GLES context
-gpui-fast-wgpu's renderer draws window shapes and borders yet no text glyphs (verified
-by screenshot on Kylin V10 SP1 with Mesa 20.0.8: the window is present, shaders compile,
-and glyphs are effectively transparent). With indirect validation disabled in
-gpui-fast-wgpu (see its patch notes) the desktop GL 3.3 context no longer loses the
-device, so the upstream order — desktop GL, then GLES — stands.
+`src/gles/egl.rs`, in `Inner::create`: upstream tries a desktop OpenGL 3.3 context first and
+only falls back to OpenGL ES if that fails. The renderer's vertex shaders read instance data
+from storage buffers, which naga only emits for desktop GLSL 4.20+ or GLES 3.10+; on a 3.3
+core context every frame fails shader translation ("The selected version doesn't support
+Features(BUFFER_STORAGE | DYNAMIC_ARRAY_SIZE)") and the window stays black. llvmpipe in Mesa
+20.0.8 tops out at desktop GL 3.3 core but offers GLES 3.1, so the patched order is desktop
+GL 4.3, then GLES, then desktop 3.3 as a last resort. (Independently of this, wgpu-core's
+indirect-validation pipelines are disabled in gpui-fast-wgpu; see that patch's notes. The
+GLES context still has a text-rendering problem on Mesa 20 — glyphs come out nearly
+transparent — tracked separately.)
 
 ## Pass an XCB window id to EGL by value, and stay off the platform-surface entry point
 

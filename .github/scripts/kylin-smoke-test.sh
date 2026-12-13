@@ -34,8 +34,12 @@ find /usr/share/fonts -type f 2>/dev/null | sort | head -n 40 || echo "(none)"
 # short timeout so it retries on a fresh connection instead.
 APT="apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false"
 $APT update -qq
+FONT_PKGS="fonts-dejavu-core"
+if [ "${KYLIN_SKIP_NOTO:-0}" != 1 ]; then
+  FONT_PKGS="$FONT_PKGS fonts-noto-cjk fonts-noto-mono"
+fi
 $APT install -y -qq --no-install-recommends \
-  xvfb xauth x11-apps x11-utils xdotool netpbm fonts-dejavu-core fonts-noto-cjk fonts-noto-mono \
+  xvfb xauth x11-apps x11-utils xdotool netpbm $FONT_PKGS \
   libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-xkb1 libxcb-render0 \
   libxcb-shape0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libx11-6 libx11-xcb1 \
   libfontconfig1 libfreetype6 libxcursor1 libvulkan1 libegl1 libgles2 libglvnd0 \

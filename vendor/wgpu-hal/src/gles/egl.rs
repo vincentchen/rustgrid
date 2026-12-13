@@ -590,18 +590,22 @@ impl Inner {
             };
 
             let result = if supports_opengl {
-                // RUSTGRID_PATCH: keep the upstream context order (desktop GL first, then GLES).
-                // Preferring GLES 3.1 over the desktop GL 3.3 context that Mesa 20 llvmpipe offers
-                // was tried to satisfy the indirect-validation compute pipelines, but that
-                // validation is now disabled in gpui-fast-wgpu (see its RUSTGRID_PATCHES.md), and
-                // on the GLES context the renderer draws shapes but no text glyphs (verified by
-                // screenshot on Kylin V10 SP1). Desktop GL first, GLES as the fallback.
-                create_context(khronos_egl::OPENGL_API, &gl_context_attributes).or_else(
-                    |gl_error| {
-                        log::debug!("Failed to create desktop OpenGL context: {gl_error}, falling back to OpenGL ES");
+                // RUSTGRID_PATCH: prefer a context whose GLSL version can do storage buffers.
+                // The renderer vertex shaders use SSBOs, which naga only emits for desktop GLSL
+                // 4.20+ or GLES 3.10+. llvmpipe on Kylin V10 SP1 Mesa 20.0.8 tops out at desktop
+                // GL 3.3 core (every frame fails shader translation there) and GLES 3.1, so try
+                // desktop 4.3 first, then GLES, then desktop 3.3 as a last resort.
+                let mut gl430_context_attributes = gl_context_attributes.clone();
+                gl430_context_attributes[1] = 4;
+                create_context(khronos_egl::OPENGL_API, &gl430_context_attributes).or_else(
+                    |gl430_error| {
+                        log::debug!("Failed to create desktop OpenGL 4.3 context: {gl430_error}, trying OpenGL ES");
                         create_context(khronos_egl::OPENGL_ES_API, &gles_context_attributes)
                     },
-                )
+                ).or_else(|gles_error| {
+                    log::debug!("Failed to create OpenGL ES context: {gles_error}, falling back to desktop OpenGL 3.3");
+                    create_context(khronos_egl::OPENGL_API, &gl_context_attributes)
+                })
             } else {
                 create_context(khronos_egl::OPENGL_ES_API, &gles_context_attributes)
             };
