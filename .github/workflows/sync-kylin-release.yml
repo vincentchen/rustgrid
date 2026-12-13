@@ -282,7 +282,7 @@ jobs:
           # keep apt moving on fresh connections.
           apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false update
           apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=6 -o Acquire::Check-Valid-Until=false install -y --no-install-recommends \
-            build-essential pkg-config curl ca-certificates git xz-utils \
+            build-essential gcc-10 g++-10 pkg-config curl ca-certificates git xz-utils \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libxcb-xkb-dev libfontconfig1-dev libfreetype6-dev \
@@ -294,6 +294,11 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --profile minimal --default-toolchain stable
           . "$HOME/.cargo/env"
+
+          # Kylin's default GCC 9.3 ships the memcmp bug from GCC PR 95189, which aws-lc-sys
+          # (a transitive dependency) refuses to build with. GCC 10.3 in the Kylin archive
+          # does not have the bug.
+          export CC=gcc-10 CXX=g++-10
 
           cd /src
           cargo build --release -p rustgrid-app
