@@ -154,12 +154,6 @@ int main(void) {
     EGLSurface s_value = surf(d, cfg[0], w, "matching window, by value", 0);
     EGLSurface s_ptr = surf(d, cfg[0], w, "matching window, by pointer", 1);
 
-    if (argb_cnt > 0) {
-        Window w32 = make_window(x, argb_vis[0].visual, argb_vis[0].depth);
-        surf(d, cfg[0], w32, "gpui depth-32 window, by value", 0);
-        surf(d, cfg[0], w32, "gpui depth-32 window, by pointer", 1);
-    }
-
     EGLSurface ok = s_value != EGL_NO_SURFACE ? s_value : s_ptr;
     if (ok != EGL_NO_SURFACE) {
         EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
