@@ -232,7 +232,7 @@ if [ "${DIAG}" = 1 ]; then
       -ex run -ex bt -ex "thread apply all bt 8" \
       --args /opt/rustgrid/RustGrid > /tmp/app-gdb.log 2>&1 || true
     echo "gdb run done"
-    sed -n '/received signal/,+40p' /tmp/app-gdb.log
+    grep -A40 "received signal" /tmp/app-gdb.log || true
     cp /tmp/app-gdb.log /out/app-gdb.log || true
   fi
 fi
