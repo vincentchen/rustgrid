@@ -1,8 +1,8 @@
 name: Kylin smoke test
 
-# Diagnostic: take the newest published Kylin archive and check that it starts
-# inside a Kylin V10 SP1 (10.1) amd64 userland. The daily sync workflow runs the
-# same script before it publishes anything.
+# Take a Kylin archive (from a build run or the newest release) and check that
+# it starts inside a Kylin V10 SP1 (10.1) amd64 userland. The daily sync
+# workflow runs the same script before it publishes anything.
 on:
   workflow_dispatch:
     inputs:
@@ -16,21 +16,6 @@ on:
         required: false
         default: ''
         type: string
-      diagnostics:
-        description: Run the EGL/Renderer probes as well
-        required: false
-        default: false
-        type: boolean
-      skip_noto:
-        description: Do not install fonts-noto-cjk (font experiment)
-        required: false
-        default: false
-        type: boolean
-      hide_cjk:
-        description: Move CJK font files away before launching (font experiment)
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -67,17 +52,4 @@ jobs:
           ls -l unpacked
 
       - name: Start the binary inside Kylin V10 SP1
-        env:
-          KYLIN_DIAG: ${{ inputs.diagnostics && '1' || '0' }}
-          KYLIN_SKIP_NOTO: ${{ inputs.skip_noto && '1' || '0' }}
-          KYLIN_HIDE_CJK: ${{ inputs.hide_cjk && '1' || '0' }}
-          KYLIN_WORK: ${{ runner.temp }}/kylin-work
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
-
-      - name: Upload diag screenshot
-        if: ${{ inputs.diagnostics }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: kylin-screen
-          path: ${{ runner.temp }}/kylin-work/screen.ppm
-          if-no-files-found: ignore
