@@ -245,16 +245,25 @@ if [ "${DIAG}" = 1 ]; then
   # Is any text actually drawn? Staying alive for 120 s does not prove the renderer
   # painted glyphs, so screenshot the Xvfb root while the app runs: a blank window
   # has a handful of unique colours, a rendered UI has thousands.
-  $APT install -y -qq --no-install-recommends x11-apps netpbm fontconfig 2>&1 | tail -n 3 || true
-  which import xwd xwdtopnm python3 || true
+  $APT install -y -qq --no-install-recommends x11-apps x11-utils xdotool netpbm fontconfig 2>&1 | tail -n 3 || true
+  which import xwd xwininfo xdotool xwdtopnm python3 || true
   echo "font families covering Chinese (fontconfig):"
   fc-list :lang=zh family 2>/dev/null | sort -u | head -n 20 || true
   RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
   shot_pid=$!
   sleep 20
-  xwininfo -root -children 2>/dev/null | grep -E "0x|Width|Height" | head -n 30 || true
+  xwininfo -root -children 2>/dev/null | head -n 40 || true
+  wid=$(xdotool search --name RustGrid 2>/dev/null | head -n 1 || true)
+  echo "app window id: ${wid:-none}"
+  if [ -n "${wid:-}" ]; then
+    xdotool getwindowname "$wid" 2>/dev/null || true
+    xdotool getwindowgeometry "$wid" 2>/dev/null || true
+  fi
   : > /tmp/import.err
-  if command -v xwd >/dev/null && command -v xwdtopnm >/dev/null; then
+  if [ -n "${wid:-}" ] && command -v xwd >/dev/null && command -v xwdtopnm >/dev/null; then
+    xwd -silent -id "$wid" -out /tmp/screen.xwd 2>>/tmp/import.err || true
+    xwdtopnm /tmp/screen.xwd > /tmp/screen.ppm 2>>/tmp/import.err || true
+  elif command -v xwd >/dev/null && command -v xwdtopnm >/dev/null; then
     xwd -root -silent -out /tmp/screen.xwd 2>>/tmp/import.err || true
     xwdtopnm /tmp/screen.xwd > /tmp/screen.ppm 2>>/tmp/import.err || true
   fi
