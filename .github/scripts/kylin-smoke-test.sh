@@ -245,19 +245,17 @@ if [ "${DIAG}" = 1 ]; then
   # Is any text actually drawn? Staying alive for 120 s does not prove the renderer
   # painted glyphs, so screenshot the Xvfb root while the app runs: a blank window
   # has a handful of unique colours, a rendered UI has thousands.
-  $APT install -y -qq --no-install-recommends imagemagick x11-apps fontconfig 2>&1 | tail -n 3 || true
-  which import xwd convert || true
+  $APT install -y -qq --no-install-recommends x11-apps netpbm fontconfig 2>&1 | tail -n 3 || true
+  which import xwd xwdtopnm python3 || true
   echo "font families covering Chinese (fontconfig):"
   fc-list :lang=zh family 2>/dev/null | sort -u | head -n 20 || true
   RUST_LOG=info /opt/rustgrid/RustGrid >/tmp/app-shot.log 2>&1 &
   shot_pid=$!
   sleep 20
   : > /tmp/import.err
-  if command -v import >/dev/null; then
-    import -window root /out/screen.png 2>>/tmp/import.err || true
-  fi
-  if [ ! -f /out/screen.png ] && command -v xwd >/dev/null && command -v convert >/dev/null; then
-    xwd -root -silent 2>>/tmp/import.err | convert xwd:- /out/screen.png 2>>/tmp/import.err || true
+  if command -v xwd >/dev/null && command -v xwdtopnm >/dev/null; then
+    xwd -root -silent -out /tmp/screen.xwd 2>>/tmp/import.err || true
+    xwdtopnm /tmp/screen.xwd > /tmp/screen.ppm 2>>/tmp/import.err || true
   fi
   cat /tmp/import.err || true
   kill "$shot_pid" 2>/dev/null || true
@@ -265,8 +263,43 @@ if [ "${DIAG}" = 1 ]; then
   kill -9 "$shot_pid" 2>/dev/null || true
   tail -c 2000 /tmp/app-shot.log || true
   cp /tmp/app-shot.log /out/app-shot.log || true
-  if [ -f /out/screen.png ]; then
-    identify -format "screenshot: %w%x%h, %k unique colours, mean=%[fx:mean], stddev=%[fx:standard_deviation]\n" /out/screen.png || true
+  if [ -f /tmp/screen.ppm ]; then
+    python3 - /tmp/screen.ppm <<'"'"'PYEOF'"'"' || true
+import sys
+data = open(sys.argv[1], "rb").read()
+tokens = []
+i = 0
+while len(tokens) < 4:
+    while i < len(data) and data[i] in (32, 9, 13, 10):
+        i += 1
+    if data[i:i+1] == b"#":
+        while i < len(data) and data[i] not in (10, 13):
+            i += 1
+        continue
+    j = i
+    while i < len(data) and data[i] not in (32, 9, 13, 10):
+        i += 1
+    tokens.append(data[j:i])
+    if len(tokens) == 4:
+        i += 1
+        break
+w, h = int(tokens[1]), int(tokens[2])
+px = data[i:i + w * h * 3]
+step = 1 if w * h <= 200000 else 7
+colors = set()
+s = 0.0
+ss = 0.0
+n = 0
+for k in range(0, len(px) - 2, 3 * step):
+    r, g, b = px[k], px[k + 1], px[k + 2]
+    colors.add((r, g, b))
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    s += lum
+    ss += lum * lum
+    n += 1
+mean = s / n
+print("screenshot: %dx%d sampled=%d unique_colours=%d mean_lum=%.1f stddev=%.1f" % (w, h, n, len(colors), mean, (ss / n - mean * mean) ** 0.5))
+PYEOF
   else
     echo "screenshot: FAILED to capture"
   fi
