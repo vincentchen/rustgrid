@@ -214,6 +214,25 @@ int main(void) {
             break;
         }
     }
+
+    /* wgpu-hal calls eglCreatePlatformWindowSurface whenever its window kind is not Unknown.
+       Our fallback display comes from eglGetDisplay, not a platform display; check whether
+       mixing the two crashes Mesa 20. This runs last because it may segfault. */
+    {
+        typedef EGLSurface (*PlatSurf)(EGLDisplay, EGLConfig, void *, const EGLint *);
+        PlatSurf fn = (PlatSurf)eglGetProcAddress("eglCreatePlatformWindowSurface");
+        printf("probe: eglCreatePlatformWindowSurface=%p\n", (void *)fn);
+        fflush(stdout);
+        if (fn) {
+            EGLConfig cfg4[64];
+            EGLint n4 = 0;
+            eglBindAPI(EGL_OPENGL_ES_API);
+            eglChooseConfig(d2, wgpu_attrs, cfg4, 64, &n4);
+            Window w4 = make_window(x, vis[0].visual, vis[0].depth);
+            EGLSurface sp = fn(d2, cfg4[0], (void *)(uintptr_t)w4, NULL);
+            printf("probe: platform surface on classic display=%p err=0x%x\n", (void *)sp, eglGetError());
+        }
+    }
     return 0;
 }
 EOF
