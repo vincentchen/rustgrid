@@ -31,10 +31,21 @@ step "Unpack a Kylin $SUITE amd64 userland from $MIRROR"
 sudo rm -rf "$ROOT"
 # debootstrap ships no script for Kylin's suite name; V10 SP1 is the focal base.
 sudo cp -f /usr/share/debootstrap/scripts/focal /usr/share/debootstrap/scripts/$SUITE
-if ! sudo debootstrap --arch=amd64 --variant=minbase --no-check-gpg \
+if ! sudo debootstrap --foreign --arch=amd64 --variant=minbase --no-check-gpg \
      --components=main,restricted,universe,multiverse \
      "$SUITE" "$ROOT" "$MIRROR"; then
-  echo '::error::debootstrap could not finish; diagnostics follow'
+  echo '::error::debootstrap could not download the base system'
+  exit 1
+fi
+
+# Kylin ships bash's preinst as an ELF binary linked against the target glibc,
+# and dpkg runs it while unpacking bash - which can come before libc6 is
+# unpacked. Put libc6's loader in place first, otherwise the preinst cannot
+# exec, dpkg falls back to /bin/sh and the bootstrap dies on a syntax error.
+sudo dpkg-deb -x "$(ls "$ROOT"/var/cache/apt/archives/libc6_*.deb | head -n 1)" "$ROOT"
+
+if ! sudo chroot "$ROOT" /debootstrap/debootstrap --second-stage; then
+  echo '::error::debootstrap could not configure the base system; diagnostics follow'
   sudo findmnt -T "$ROOT" || true
   sudo chroot "$ROOT" /bin/true || echo "chroot /bin/true exit: $?"
   sudo file "$ROOT/bin/true" "$ROOT/bin/sh" "$ROOT/lib64/ld-linux-x86-64.so.2" || true
