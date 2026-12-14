@@ -74,12 +74,13 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
   wid=$(xdotool search --name RustGrid 2>/dev/null | head -n 1 || true)
   echo "typing into window ${wid:-none}: $KYLIN_TYPE_TEXT"
   if [ -n "${wid:-}" ]; then
-    xdotool windowfocus --sync "$wid" 2>/dev/null || true
+    # Real (XTEST) events: --window would use XSendEvent, which gpui ignores.
+    xdotool windowactivate --sync "$wid" 2>/dev/null || xdotool windowfocus --sync "$wid" 2>/dev/null || true
     xdotool mousemove --window "$wid" 400 300 click 1 2>/dev/null || true
     sleep 1
     if [ "${KYLIN_IME:-0}" = 1 ]; then
       for key in z h o n g space; do
-        xdotool key --window "$wid" --clearmodifiers "$key" 2>/dev/null || true
+        xdotool key --clearmodifiers "$key" 2>/dev/null || true
         sleep 1
         if ! kill -0 "$app_pid" 2>/dev/null; then
           echo "app died on key $key"
@@ -87,15 +88,15 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
         fi
       done
     else
-      xdotool type --window "$wid" --clearmodifiers --delay 80 "$KYLIN_TYPE_TEXT" 2>/dev/null || true
+      xdotool type --clearmodifiers --delay 80 "$KYLIN_TYPE_TEXT" 2>/dev/null || true
     fi
   fi
   sleep 2
   # Did the text reach an editor? Select all and copy, then read the clipboard.
   if kill -0 "$app_pid" 2>/dev/null && command -v xclip >/dev/null; then
-    xdotool key --window "$wid" --clearmodifiers ctrl+a 2>/dev/null || true
+    xdotool key --clearmodifiers ctrl+a 2>/dev/null || true
     sleep 1
-    xdotool key --window "$wid" --clearmodifiers ctrl+c 2>/dev/null || true
+    xdotool key --clearmodifiers ctrl+c 2>/dev/null || true
     sleep 2
     echo "editor content: [$(timeout 5 xclip -o -selection clipboard 2>/dev/null | head -c 300)]"
   fi
