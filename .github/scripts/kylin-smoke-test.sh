@@ -90,7 +90,16 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
       xdotool type --window "$wid" --clearmodifiers --delay 80 "$KYLIN_TYPE_TEXT" 2>/dev/null || true
     fi
   fi
-  sleep 10
+  sleep 2
+  # Did the text reach an editor? Select all and copy, then read the clipboard.
+  if kill -0 "$app_pid" 2>/dev/null && command -v xclip >/dev/null; then
+    xdotool key --window "$wid" --clearmodifiers ctrl+a 2>/dev/null || true
+    sleep 1
+    xdotool key --window "$wid" --clearmodifiers ctrl+c 2>/dev/null || true
+    sleep 2
+    echo "editor content: [$(timeout 5 xclip -o -selection clipboard 2>/dev/null | head -c 300)]"
+  fi
+  sleep 8
   if kill -0 "$app_pid" 2>/dev/null; then
     echo "app survived typing"
     kill "$app_pid" 2>/dev/null || true
