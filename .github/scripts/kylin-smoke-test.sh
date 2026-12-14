@@ -76,6 +76,9 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
   if [ -n "${wid:-}" ]; then
     # Real (XTEST) events: --window would use XSendEvent, which gpui ignores.
     xdotool windowactivate --sync "$wid" 2>/dev/null || xdotool windowfocus --sync "$wid" 2>/dev/null || true
+    # Make sure an editor exists: Ctrl+Q opens a new query tab.
+    xdotool key --clearmodifiers ctrl+q 2>/dev/null || true
+    sleep 3
     xdotool mousemove --window "$wid" 400 300 click 1 2>/dev/null || true
     sleep 1
     if [ "${KYLIN_IME:-0}" = 1 ]; then
