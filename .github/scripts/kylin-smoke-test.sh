@@ -13,6 +13,7 @@ set -euo pipefail
 BIN=$(readlink -f "${1:?usage: kylin-smoke-test.sh /path/to/RustGrid}")
 IMAGE=${KYLIN_IMAGE:-ghcr.io/distrotwin/kylin:v10sp1-base}
 RUN_SECONDS=${KYLIN_RUN_SECONDS:-120}
+TYPE_TEXT=${KYLIN_TYPE_TEXT:-}
 WORK=${KYLIN_WORK:-$(mktemp -d)}
 mkdir -p "$WORK"
 
