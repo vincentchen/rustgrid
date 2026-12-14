@@ -60,12 +60,14 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
   $APT install -y -qq --no-install-recommends xdotool xclip >/dev/null
   if [ "${KYLIN_IME:-0}" = 1 ]; then
     # A real input method on the XIM path, as on a Kylin desktop: fcitx with pinyin.
-    $APT install -y -qq --no-install-recommends fcitx fcitx-pinyin dbus-x11 >/dev/null
+    $APT install -y -qq --no-install-recommends fcitx fcitx-pinyin fcitx-ui-classic fcitx-frontend-all dbus-x11 >/dev/null
     export XMODIFIERS=@im=fcitx
+    eval "$(dbus-launch --sh-syntax)"
     fcitx -d >/tmp/fcitx.log 2>&1 &
-    sleep 8
-    xdotool search --class fcitx 2>/dev/null | head -n 3 || true
-    tail -n 5 /tmp/fcitx.log || true
+    sleep 10
+    fcitx-remote >/tmp/fcitx-remote.txt 2>&1 || true
+    echo "fcitx-remote: $(cat /tmp/fcitx-remote.txt)"
+    tail -n 8 /tmp/fcitx.log || true
   fi
   /opt/rustgrid/RustGrid >/tmp/app.log 2>&1 &
   app_pid=$!
