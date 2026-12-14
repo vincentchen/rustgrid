@@ -212,6 +212,12 @@ gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
 # (Kylin V10 SP1) does not lose every CJK glyph to a Latin-only font. See
 # `vendor/gpui-fast/RUSTGRID_PATCHES.md`.
 gpui-fast = { path = "vendor/gpui-fast" }
+# xim-ctext that decodes Chinese COMPOUND_TEXT (GB2312) instead of rejecting it, and
+# zed-xim that logs an undecodable IME update instead of panicking on it. Without both,
+# typing Chinese through an XIM input method aborted the app. See
+# `vendor/xim-ctext/RUSTGRID_PATCHES.md` and `vendor/zed-xim/RUSTGRID_PATCHES.md`.
+xim-ctext = { path = "vendor/xim-ctext" }
+zed-xim = { path = "vendor/zed-xim" }
 
 [profile.dev]
 # Debug artifacts used to dwarf the sources: `target/debug` passed 40 GB, almost all of it DWARF

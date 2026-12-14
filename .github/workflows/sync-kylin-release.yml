@@ -204,8 +204,19 @@ jobs:
               sys.exit(f"::error::Cargo.lock pins gpui-fast {fast_lock}, no matching "
                        f"vendored copy; vendor it (with the CJK fallback-stack patch) first")
 
+          # xim-ctext and zed-xim: single versions, pinned by the lock.
+          ime_dirs = []
+          for name in ("xim-ctext", "zed-xim"):
+              ime_lock = locked_version(name)
+              ime_dir = overlay / name
+              if ime_lock is None or not ime_dir.is_dir() or crate_version(ime_dir) != ime_lock:
+                  sys.exit(f"::error::Cargo.lock pins {name} {ime_lock}, no matching "
+                           f"vendored copy; vendor it (with the Chinese IME patches) first")
+              ime_dirs.append((f"vendor/{name}", ime_dir))
+
           for dest, src in (("vendor/wgpu-hal", hal_dir), ("vendor/gpui-fast-linux", linux_dir),
-                            ("vendor/gpui-fast-wgpu", wgpu_dir), ("vendor/gpui-fast", fast_dir)):
+                            ("vendor/gpui-fast-wgpu", wgpu_dir), ("vendor/gpui-fast", fast_dir),
+                            *ime_dirs):
               shutil.rmtree(dest, ignore_errors=True)
               shutil.copytree(src, dest)
               print(f"overlaid {dest} (from {src})")
@@ -217,7 +228,7 @@ jobs:
               text = re.sub(
                   r'exclude = \[([^\]]*)\]',
                   lambda m: 'exclude = [' + (m.group(1).rstrip().rstrip(",") + ", " if m.group(1).strip() else "")
-                             + '"vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-wgpu", "vendor/gpui-fast"]',
+                             + '"vendor/wgpu-hal", "vendor/gpui-fast-linux", "vendor/gpui-fast-wgpu", "vendor/gpui-fast", "vendor/xim-ctext", "vendor/zed-xim"]',
                   text, count=1)
           anchor = 'mongodb = { path = "vendor/mongodb" }'
           if anchor not in text:
@@ -235,13 +246,17 @@ jobs:
           gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
           # gpui-fast whose fallback stack tries CJK families before DejaVu Sans, so Chinese
           # text renders on Kylin instead of landing on a Latin-only font.
-          gpui-fast = { path = "vendor/gpui-fast" }''', 1)
+          gpui-fast = { path = "vendor/gpui-fast" }
+          # Chinese IME text: xim-ctext decodes GB2312 compound text and zed-xim does not
+          # panic on an undecodable IME update.
+          xim-ctext = { path = "vendor/xim-ctext" }
+          zed-xim = { path = "vendor/zed-xim" }''', 1)
           cargo_toml.write_text(text)
 
           # Path patches carry no registry source/checksum in the lock file.
           lock_path = Path("Cargo.lock")
           lock_text = lock_path.read_text()
-          for name in ("wgpu-hal", "gpui-fast-linux", "gpui-fast-wgpu", "gpui-fast"):
+          for name in ("wgpu-hal", "gpui-fast-linux", "gpui-fast-wgpu", "gpui-fast", "xim-ctext", "zed-xim"):
               pattern = re.compile(
                   rf'(name = "{re.escape(name)}"\nversion = "[^"]+"\n)'
                   rf'(?:source = "[^"]*"\n)?(?:checksum = "[^"]*"\n)?')
@@ -260,6 +275,8 @@ jobs:
           grep -n 'gpui-fast-linux = { path' Cargo.toml
           grep -n 'gpui-fast-wgpu = { path' Cargo.toml
           grep -n 'gpui-fast = { path' Cargo.toml
+          grep -n 'xim-ctext = { path' Cargo.toml
+          grep -n 'zed-xim = { path' Cargo.toml
           rm -rf .fork-overlay
 
       - name: Cache Cargo downloads
@@ -309,6 +326,10 @@ jobs:
           export CC=gcc-10 CXX=g++-10
 
           cd /src
+          # The vendored IME codec carries unit tests for the Chinese COMPOUND_TEXT decoding
+          # this fork added; a broken patch must fail the release, not just the app.
+          cargo test --manifest-path vendor/xim-ctext/Cargo.toml
+
           cargo build --release -p rustgrid-app
 
           # A binary that picked up a symbol newer than Kylin's glibc would install cleanly and
