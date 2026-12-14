@@ -202,7 +202,7 @@ fn flush_gb2312(out: &mut String, pending: &mut Vec<u8>, chinese: bool) {
     if chinese {
         let mut decoder = encoding_rs::GBK.new_decoder_without_bom_handling();
         let mut decoded = String::new();
-        decode!(decoder, decoded, pending, true);
+        decode!(decoder, &mut decoded, pending.as_slice(), true);
         out.push_str(&decoded);
     } else {
         out.push_str(&String::from_utf8_lossy(pending));
