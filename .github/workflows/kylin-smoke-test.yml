@@ -16,6 +16,11 @@ on:
         required: false
         default: ''
         type: string
+      type_text:
+        description: Type this text into the app window after launch (blank = just run it)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -52,4 +57,6 @@ jobs:
           ls -l unpacked
 
       - name: Start the binary inside Kylin V10 SP1
+        env:
+          KYLIN_TYPE_TEXT: ${{ inputs.type_text }}
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid

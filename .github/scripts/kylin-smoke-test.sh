@@ -22,6 +22,7 @@ docker run --rm --platform linux/amd64 \
   -v "$BIN:/opt/rustgrid/RustGrid:ro" \
   -v "$WORK:/out" \
   -e RUN_SECONDS="$RUN_SECONDS" \
+  -e KYLIN_TYPE_TEXT="$TYPE_TEXT" \
   "$IMAGE" bash -c '
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -49,6 +50,38 @@ ldd /opt/rustgrid/RustGrid | tee /out/ldd.txt
 Xvfb :99 -screen 0 1600x1000x24 >/tmp/xvfb.log 2>&1 &
 sleep 3
 export DISPLAY=:99 RUST_LOG=info HOME=/root
+
+if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
+  # Reproduction aid: type text into the app window, the way an IME commit reaches the
+  # editor, and check the app survives it.
+  $APT install -y -qq --no-install-recommends xdotool >/dev/null
+  /opt/rustgrid/RustGrid >/tmp/app.log 2>&1 &
+  app_pid=$!
+  sleep 15
+  wid=$(xdotool search --name RustGrid 2>/dev/null | head -n 1 || true)
+  echo "typing into window ${wid:-none}: $KYLIN_TYPE_TEXT"
+  if [ -n "${wid:-}" ]; then
+    xdotool windowfocus --sync "$wid" 2>/dev/null || true
+    xdotool mousemove --window "$wid" 400 300 click 1 2>/dev/null || true
+    sleep 1
+    xdotool type --window "$wid" --clearmodifiers --delay 80 "$KYLIN_TYPE_TEXT" 2>/dev/null || true
+  fi
+  sleep 10
+  if kill -0 "$app_pid" 2>/dev/null; then
+    echo "app survived typing"
+    kill "$app_pid" 2>/dev/null || true
+    sleep 2
+    kill -9 "$app_pid" 2>/dev/null || true
+    echo 124 > /out/rc
+  else
+    wait "$app_pid"
+    echo "app died typing, exit $?" > /out/rc
+  fi
+  grep -E "panicked|thread " /tmp/app.log | head -n 5 || true
+  tail -c 4000 /tmp/app.log
+  cp /tmp/app.log /out/app.log
+  exit 0
+fi
 
 timeout "$RUN_SECONDS" /opt/rustgrid/RustGrid >/tmp/app.log 2>&1
 echo "$?" > /out/rc
