@@ -65,23 +65,10 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
     eval "$(dbus-launch --sh-syntax)"
     # The default profile only has the US keyboard layout; put pinyin first.
     mkdir -p /root/.config/fcitx5
-    cat > /root/.config/fcitx5/profile <<'PROFILE'
-    [Groups/0]
-    Name=Default
-    Default Layout=us
-    DefaultIM=pinyin
-
-    [Groups/0/Items/0]
-    Name=keyboard-us
-    Layout=
-
-    [Groups/0/Items/1]
-    Name=pinyin
-    Layout=
-
-    [GroupOrder]
-    0=Default
-    PROFILE
+    printf '%s\n' '[Groups/0]' 'Name=Default' 'Default Layout=us' 'DefaultIM=pinyin' '' \
+      '[Groups/0/Items/0]' 'Name=keyboard-us' 'Layout=' '' \
+      '[Groups/0/Items/1]' 'Name=pinyin' 'Layout=' '' \
+      '[GroupOrder]' '0=Default' > /root/.config/fcitx5/profile
     fcitx5 -d --replace >/tmp/fcitx.log 2>&1 &
     sleep 10
     pgrep -a fcitx5 || true
