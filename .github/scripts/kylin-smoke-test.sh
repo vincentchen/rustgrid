@@ -14,6 +14,7 @@ BIN=$(readlink -f "${1:?usage: kylin-smoke-test.sh /path/to/RustGrid}")
 IMAGE=${KYLIN_IMAGE:-ghcr.io/distrotwin/kylin:v10sp1-base}
 RUN_SECONDS=${KYLIN_RUN_SECONDS:-120}
 TYPE_TEXT=${KYLIN_TYPE_TEXT:-}
+USE_IME=${KYLIN_IME:-0}
 WORK=${KYLIN_WORK:-$(mktemp -d)}
 mkdir -p "$WORK"
 
@@ -24,6 +25,7 @@ docker run --rm --platform linux/amd64 \
   -v "$WORK:/out" \
   -e RUN_SECONDS="$RUN_SECONDS" \
   -e KYLIN_TYPE_TEXT="$TYPE_TEXT" \
+  -e KYLIN_IME="$USE_IME" \
   "$IMAGE" bash -c '
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -55,7 +57,16 @@ export DISPLAY=:99 RUST_LOG=info HOME=/root
 if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
   # Reproduction aid: type text into the app window, the way an IME commit reaches the
   # editor, and check the app survives it.
-  $APT install -y -qq --no-install-recommends xdotool >/dev/null
+  $APT install -y -qq --no-install-recommends xdotool xclip >/dev/null
+  if [ "${KYLIN_IME:-0}" = 1 ]; then
+    # A real input method on the XIM path, as on a Kylin desktop: fcitx with pinyin.
+    $APT install -y -qq --no-install-recommends fcitx fcitx-pinyin dbus-x11 >/dev/null
+    export XMODIFIERS=@im=fcitx
+    fcitx -d >/tmp/fcitx.log 2>&1 &
+    sleep 8
+    xdotool search --class fcitx 2>/dev/null | head -n 3 || true
+    tail -n 5 /tmp/fcitx.log || true
+  fi
   /opt/rustgrid/RustGrid >/tmp/app.log 2>&1 &
   app_pid=$!
   sleep 15
@@ -65,7 +76,18 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
     xdotool windowfocus --sync "$wid" 2>/dev/null || true
     xdotool mousemove --window "$wid" 400 300 click 1 2>/dev/null || true
     sleep 1
-    xdotool type --window "$wid" --clearmodifiers --delay 80 "$KYLIN_TYPE_TEXT" 2>/dev/null || true
+    if [ "${KYLIN_IME:-0}" = 1 ]; then
+      for key in z h o n g space; do
+        xdotool key --window "$wid" --clearmodifiers "$key" 2>/dev/null || true
+        sleep 1
+        if ! kill -0 "$app_pid" 2>/dev/null; then
+          echo "app died on key $key"
+          break
+        fi
+      done
+    else
+      xdotool type --window "$wid" --clearmodifiers --delay 80 "$KYLIN_TYPE_TEXT" 2>/dev/null || true
+    fi
   fi
   sleep 10
   if kill -0 "$app_pid" 2>/dev/null; then

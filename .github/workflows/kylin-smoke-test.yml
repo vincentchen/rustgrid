@@ -21,6 +21,11 @@ on:
         required: false
         default: ''
         type: string
+      ime:
+        description: Drive typing through fcitx (a real input method) instead of raw keys
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -59,4 +64,5 @@ jobs:
       - name: Start the binary inside Kylin V10 SP1
         env:
           KYLIN_TYPE_TEXT: ${{ inputs.type_text }}
+          KYLIN_IME: ${{ inputs.ime && '1' || '0' }}
         run: bash .github/scripts/kylin-smoke-test.sh unpacked/RustGrid
