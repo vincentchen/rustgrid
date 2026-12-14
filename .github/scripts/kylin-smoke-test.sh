@@ -63,9 +63,29 @@ if [ -n "${KYLIN_TYPE_TEXT:-}" ]; then
     $APT install -y -qq --no-install-recommends fcitx5 fcitx5-chinese-addons fcitx5-module-xorg dbus-x11 >/dev/null
     export XMODIFIERS=@im=fcitx
     eval "$(dbus-launch --sh-syntax)"
-    fcitx5 -d >/tmp/fcitx.log 2>&1 &
+    # The default profile only has the US keyboard layout; put pinyin first.
+    mkdir -p /root/.config/fcitx5
+    cat > /root/.config/fcitx5/profile <<'PROFILE'
+    [Groups/0]
+    Name=Default
+    Default Layout=us
+    DefaultIM=pinyin
+
+    [Groups/0/Items/0]
+    Name=keyboard-us
+    Layout=
+
+    [Groups/0/Items/1]
+    Name=pinyin
+    Layout=
+
+    [GroupOrder]
+    0=Default
+    PROFILE
+    fcitx5 -d --replace >/tmp/fcitx.log 2>&1 &
     sleep 10
     pgrep -a fcitx5 || true
+    echo "fcitx5-remote: $(fcitx5-remote 2>&1 || true)"
     tail -n 8 /tmp/fcitx.log || true
   fi
   /opt/rustgrid/RustGrid >/tmp/app.log 2>&1 &
